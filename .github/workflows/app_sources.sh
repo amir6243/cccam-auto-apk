@@ -2009,3 +2009,349 @@ class MainActivity : ComponentActivity() {
     }
 }
 EOF
+cat << 'EOF' > app/src/main/java/com/example/cccamautoupdater/CccamAndOscamService.kt
+package com.example.cccamautoupdater
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jsoup.Jsoup
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+
+object AppConfig {
+    const val OSCAM_BASE_URL = "http://192.168.137.4:8888"
+    const val GALAXY_URL = "https://cccamgalaxy.com/cccam-free/#generator"
+    const val GALAXY_LABEL = "cccamgalaxy"
+    const val HUB_URL = "https://cccamhub.com/cccamfree/#generator"
+    const val HUB_LABEL = "cccamhub_free"
+}
+
+private data class ScrapeOutcome(val username: String?, val debugInfo: String)
+
+class CccamAndOscamService(private val context: Context) {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private val prefs = context.getSharedPreferences("cccam_cache", Context.MODE_PRIVATE)
+
+    fun hasCachedUsers(): Boolean =
+        !prefs.getString("galaxy_user", null).isNullOrBlank() &&
+            !prefs.getString("hub_user", null).isNullOrBlank()
+
+    fun cachedSummary(): String {
+        val g = prefs.getString("galaxy_user", "-") ?: "-"
+        val h = prefs.getString("hub_user", "-") ?: "-"
+        return "Galaxy: $g | Hub: $h"
+    }
+
+    suspend fun runFullUpdate(onLog: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            var gUser = prefs.getString("galaxy_user", null)
+            if (gUser.isNullOrBlank()) {
+                onLog("دریافت یوزرنیم از CCCamGalaxy...")
+                val g = fetchUserFromSite(AppConfig.GALAXY_URL, onLog)
+                gUser = g.username ?: return@withContext Result.failure(
+                    IllegalStateException("یوزرنیم Galaxy پیدا نشد\n---\n${g.debugInfo}")
+                )
+                prefs.edit().putString("galaxy_user", gUser).apply()
+            } else {
+                onLog("استفاده از یوزرنیم ذخیره‌شده Galaxy: $gUser")
+            }
+
+            var hUser = prefs.getString("hub_user", null)
+            if (hUser.isNullOrBlank()) {
+                onLog("دریافت یوزرنیم از CCCamHub...")
+                val h = fetchUserFromSite(AppConfig.HUB_URL, onLog)
+                hUser = h.username ?: return@withContext Result.failure(
+                    IllegalStateException("یوزرنیم Hub پیدا نشد\n---\n${h.debugInfo}")
+                )
+                prefs.edit().putString("hub_user", hUser).apply()
+            } else {
+                onLog("استفاده از یوزرنیم ذخیره‌شده Hub: $hUser")
+            }
+
+            pushCachedToOscam(onLog)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun pushCachedToOscam(onLog: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val gUser = prefs.getString("galaxy_user", null)
+                ?: return@withContext Result.failure(IllegalStateException("یوزرنیم Galaxy ذخیره نشده است"))
+            val hUser = prefs.getString("hub_user", null)
+                ?: return@withContext Result.failure(IllegalStateException("یوزرنیم Hub ذخیره نشده است"))
+
+            onLog("ثبت ${AppConfig.GALAXY_LABEL}: $gUser")
+            updateOscamReaderUser(AppConfig.GALAXY_LABEL, gUser)
+
+            onLog("ثبت ${AppConfig.HUB_LABEL}: $hUser")
+            updateOscamReaderUser(AppConfig.HUB_LABEL, hUser)
+
+            prefs.edit().clear().apply()
+            Result.success("انجام شد! Galaxy: $gUser | Hub: $hUser")
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun fetchUserFromSite(url: String, onLog: (String) -> Unit): ScrapeOutcome =
+        suspendCancellableCoroutine { cont ->
+            val handler = Handler(Looper.getMainLooper())
+            handler.post {
+                val webView = WebView(context)
+                webView.settings.javaScriptEnabled = true
+                webView.settings.domStorageEnabled = true
+                webView.settings.setSupportMultipleWindows(true)
+                webView.settings.userAgentString =
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+                var lastSample = ""
+                var clickStatus = "none"
+                var finished = false
+
+                fun finishOnce(outcome: ScrapeOutcome) {
+                    if (!finished) {
+                        finished = true
+                        handler.removeCallbacksAndMessages(null)
+                        webView.stopLoading()
+                        webView.destroy()
+                        if (cont.isActive) cont.resume(outcome)
+                    }
+                }
+
+                val dumpJs = """
+                    (function() {
+                        const gen = document.getElementById('generator');
+                        if (gen) gen.scrollIntoView({behavior: 'instant', block: 'center'});
+                        const vals = Array.from(document.querySelectorAll('input, textarea, pre, code, [contenteditable]'))
+                            .map(el => (el.value || el.innerText || el.textContent || '').trim())
+                            .filter(v => v.length > 0);
+                        return (document.body ? document.body.innerText : '') + '\n' + vals.join('\n');
+                    })();
+                """.trimIndent()
+
+                val clickJs = """
+                    (function() {
+                        const gen = document.getElementById('generator');
+                        if (gen) gen.scrollIntoView({behavior: 'instant', block: 'center'});
+                        const els = Array.from((gen || document).querySelectorAll('button, a, input[type="submit"], input[type="button"], [role="button"]'));
+                        const target = els.find(el => (el.innerText || el.value || '').trim().toLowerCase().includes('generate free cline'))
+                            || els.find(el => (el.innerText || el.value || '').trim().toLowerCase().includes('generate'));
+                        if (!target) return 'NOT_FOUND';
+                        target.scrollIntoView({behavior: 'instant', block: 'center'});
+                        const r = target.getBoundingClientRect();
+                        ['pointerdown', 'mousedown', 'mouseup', 'click'].forEach(n => {
+                            target.dispatchEvent(new MouseEvent(n, {bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2}));
+                        });
+                        try { target.click(); } catch (e) {}
+                        return 'CLICKED:' + ((target.innerText || target.value || '').trim().replace(/\s+/g, ' ').slice(0, 35));
+                    })();
+                """.trimIndent()
+
+                fun pollText(attempt: Int) {
+                    if (finished) return
+                    webView.evaluateJavascript(dumpJs) { raw ->
+                        if (finished) return@evaluateJavascript
+                        val clean = raw?.removeSurrounding("\"")?.replace("\\n", "\n")?.replace("\\u003d", "=") ?: ""
+                        if (clean.isNotBlank()) {
+                            val lines = clean.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                            val idx = lines.indexOfFirst { it.contains("generated", true) || it.startsWith("C:", true) }
+                            lastSample = if (idx >= 0) {
+                                lines.subList(idx, minOf(lines.size, idx + 6)).joinToString(" | ").take(260)
+                            } else {
+                                lines.takeLast(6).joinToString(" | ").take(260)
+                            }
+                        }
+                        val user = parseUserFromText(clean)
+                        if (user != null) finishOnce(ScrapeOutcome(user, "OK"))
+                        else if (attempt < 12) {
+                            onLog("در انتظار تولید کد... ($attempt/12)")
+                            handler.postDelayed({ pollText(attempt + 1) }, 2200)
+                        } else {
+                            finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample"))
+                        }
+                    }
+                }
+
+                webView.webChromeClient = object : WebChromeClient() {
+                    override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
+                        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                        transport.webView = view
+                        resultMsg.sendToTarget()
+                        return true
+                    }
+                }
+
+                webView.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                        handler.postDelayed({
+                            if (!finished) view?.evaluateJavascript(clickJs) { r -> clickStatus = r?.removeSurrounding("\"") ?: "null" }
+                        }, 1500)
+                        handler.postDelayed({ pollText(1) }, 2500)
+                    }
+                }
+
+                handler.postDelayed({ finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample")) }, 38_000)
+                webView.loadUrl(url)
+            }
+        }
+
+    private fun parseUserFromText(text: String): String? {
+        Regex("""(?im)^\s*(?:user|username)\s*[:=]\s*([A-Za-z0-9._-]+)\s*$""").find(text)?.groupValues?.getOrNull(1)?.let { return it }
+        Regex("""(?i)\bC:\s+\S+\s+\d+\s+([A-Za-z0-9._-]+)(?:\s+\S+)?""").find(text)?.groupValues?.getOrNull(1)?.let { return it }
+        return null
+    }
+
+    private fun updateOscamReaderUser(label: String, newUser: String) {
+        val configUrl = "${AppConfig.OSCAM_BASE_URL}/readerconfig.html?label=$label"
+        val respObj = client.newCall(Request.Builder().url(configUrl).get().build()).execute()
+        respObj.use { resp ->
+            if (resp.code == 500) {
+                updateUserViaOscamServerFile(label, newUser)
+                return
+            }
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("خطا در خواندن $label: ${resp.code}")
+            }
+            val html = resp.body?.string().orEmpty()
+            val doc = Jsoup.parse(html)
+            val form = doc.select("form").firstOrNull { it.select("input[name=user]").isNotEmpty() }
+                ?: throw IllegalStateException("فرم $label پیدا نشد")
+            val formBuilder = FormBody.Builder()
+            val addedNames = mutableSetOf<String>()
+            var foundUser = false
+            for (input in form.select("input[name]")) {
+                val name = input.attr("name")
+                if (name.isBlank() || name in addedNames) continue
+                val type = input.attr("type").lowercase()
+                when {
+                    name == "user" -> {
+                        formBuilder.add(name, newUser.trim())
+                        addedNames.add(name)
+                        foundUser = true
+                    }
+                    type == "checkbox" -> if (input.hasAttr("checked")) {
+                        formBuilder.add(name, input.attr("value").ifEmpty { "1" })
+                        addedNames.add(name)
+                    }
+                    type == "radio" -> if (input.hasAttr("checked")) {
+                        formBuilder.add(name, input.attr("value"))
+                        addedNames.add(name)
+                    }
+                    type == "submit" -> if (input.attr("value").equals("Save", true) || name == "action") {
+                        formBuilder.add(name, input.attr("value").ifEmpty { "Save" })
+                        addedNames.add(name)
+                    }
+                    else -> {
+                        formBuilder.add(name, input.attr("value"))
+                        addedNames.add(name)
+                    }
+                }
+            }
+            for (select in form.select("select[name]")) {
+                val name = select.attr("name")
+                if (name.isBlank() || name in addedNames) continue
+                val opt = select.select("option[selected]").firstOrNull() ?: select.select("option").firstOrNull()
+                if (opt != null) {
+                    formBuilder.add(name, opt.attr("value"))
+                    addedNames.add(name)
+                }
+            }
+            if (!foundUser) throw IllegalStateException("فیلد user در $label پیدا نشد")
+            if ("action" !in addedNames) formBuilder.add("action", "Save")
+            val postUrl = form.attr("action").ifBlank { "readerconfig.html" }.let { a ->
+                if (a.startsWith("http")) a else "${AppConfig.OSCAM_BASE_URL}/${a.removePrefix("/")}"
+            }
+            client.newCall(Request.Builder().url(postUrl).post(formBuilder.build()).build()).execute().use { postResp ->
+                if (!postResp.isSuccessful) {
+                    throw IllegalStateException("خطا در ذخیره $label: ${postResp.code}")
+                }
+            }
+        }
+    }
+
+    private fun updateUserViaOscamServerFile(label: String, newUser: String) {
+        val fileUrl = "${AppConfig.OSCAM_BASE_URL}/files.html?file=oscam.server"
+        val html = client.newCall(Request.Builder().url(fileUrl).get().build()).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("خطا در باز کردن oscam.server: ${resp.code}")
+            resp.body?.string().orEmpty()
+        }
+        val doc = Jsoup.parse(html)
+        val textarea = doc.select("textarea").firstOrNull()
+            ?: throw IllegalStateException("متن oscam.server پیدا نشد")
+        val content = textarea.text()
+        val lines = content.lines().toMutableList()
+        var inTargetBlock = false
+        var updated = false
+        for (i in lines.indices) {
+            val trimmed = lines[i].trim()
+            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                if (inTargetBlock && !updated) {
+                    lines.add(i, "user = ${newUser.trim()}")
+                    updated = true
+                    break
+                }
+                inTargetBlock = false
+                continue
+            }
+            if (trimmed.matches(Regex("""(?i)^label\s*=\s*${Regex.escape(label)}\s*$"""))) {
+                inTargetBlock = true
+                continue
+            }
+            if (inTargetBlock && trimmed.matches(Regex("""(?i)^user\s*=.*$"""))) {
+                lines[i] = "user = ${newUser.trim()}"
+                updated = true
+                break
+            }
+        }
+        if (inTargetBlock && !updated) {
+            lines.add("user = ${newUser.trim()}")
+            updated = true
+        }
+        if (!updated) throw IllegalStateException("بخش $label در oscam.server پیدا نشد")
+
+        val form = textarea.parents().select("form").firstOrNull()
+        val postUrl = form?.attr("action")?.ifBlank { "files.html" }?.let { a ->
+            if (a.startsWith("http")) a else "${AppConfig.OSCAM_BASE_URL}/${a.removePrefix("/")}"
+        } ?: "${AppConfig.OSCAM_BASE_URL}/files.html"
+
+        val bodyBuilder = FormBody.Builder()
+        val fieldName = textarea.attr("name").ifBlank { "oscam.server" }
+        bodyBuilder.add(fieldName, lines.joinToString("\n"))
+        if (form != null) {
+            for (inp in form.select("input[name]")) {
+                val n = inp.attr("name")
+                if (n.isNotBlank() && n != fieldName) {
+                    bodyBuilder.add(n, inp.attr("value"))
+                }
+            }
+        }
+        if (form?.select("input[name=file]")?.isEmpty() != false) {
+            bodyBuilder.add("file", "oscam.server")
+        }
+        client.newCall(Request.Builder().url(postUrl).post(bodyBuilder.build()).build()).execute().use { saveResp ->
+            if (!saveResp.isSuccessful) {
+                throw IllegalStateException("خطا در ذخیره oscam.server: ${saveResp.code}")
+            }
+        }
+    }
+}
+EOF
