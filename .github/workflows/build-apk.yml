@@ -21,19 +21,34 @@ jobs:
 
       - name: Run setup_project.sh if present
         run: |
+          SETUP_PATH=""
           if [ -f "setup_project.sh" ]; then
-            sed -i 's/\r$//' setup_project.sh
-            chmod +x setup_project.sh
-            ./setup_project.sh
-          else
-            echo "setup_project.sh not found, skipping."
+            SETUP_PATH="setup_project.sh"
+          elif [ -f ".github/workflows/setup_project.sh" ]; then
+            SETUP_PATH=".github/workflows/setup_project.sh"
+          fi
+          if [ -n "$SETUP_PATH" ]; then
+            sed -i 's/\r$//' "$SETUP_PATH"
+            chmod +x "$SETUP_PATH"
+            "$SETUP_PATH"
           fi
 
-      - name: Run app_sources.sh
+      - name: Run app_sources.sh if present
         run: |
-          sed -i 's/\r$//' app_sources.sh
-          chmod +x app_sources.sh
-          ./app_sources.sh
+          APP_SRC_PATH=""
+          if [ -f "app_sources.sh" ]; then
+            APP_SRC_PATH="app_sources.sh"
+          elif [ -f ".github/workflows/app_sources.sh" ]; then
+            APP_SRC_PATH=".github/workflows/app_sources.sh"
+          else
+            APP_SRC_PATH=$(find . -maxdepth 4 -type f -iname "*app*source*.sh" | head -n 1)
+          fi
+          if [ -n "$APP_SRC_PATH" ]; then
+            echo "Running $APP_SRC_PATH"
+            sed -i 's/\r$//' "$APP_SRC_PATH"
+            chmod +x "$APP_SRC_PATH"
+            "$APP_SRC_PATH"
+          fi
 
       - name: Configure fixed debug signing key
         run: |
