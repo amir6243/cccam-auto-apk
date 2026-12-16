@@ -21,11 +21,13 @@ jobs:
 
       - name: Run setup_project.sh
         run: |
+          sed -i 's/\r$//' setup_project.sh
           chmod +x setup_project.sh
           ./setup_project.sh
 
       - name: Run app_sources.sh
         run: |
+          sed -i 's/\r$//' app_sources.sh
           chmod +x app_sources.sh
           ./app_sources.sh
 
