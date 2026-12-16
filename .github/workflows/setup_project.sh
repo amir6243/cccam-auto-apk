@@ -4,6 +4,20 @@ set -e
 mkdir -p app/src/main/java/com/example/cccamautoupdater
 
 cat << 'EOF' > settings.gradle.kts
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
 rootProject.name = "CCcamAutoUpdater"
 include(":app")
 EOF
