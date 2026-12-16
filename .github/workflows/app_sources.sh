@@ -80,9 +80,15 @@ class CccamAndOscamService(private val context: Context) {
                     override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                         val clickJs = """
                             (function() {
-                                const btns = Array.from(document.querySelectorAll('button, a, input[type="submit"]'));
-                                const target = btns.find(el => (el.innerText || el.value || '').toLowerCase().includes('generate'));
-                                if (target) target.click();
+                                const btns = Array.from(document.querySelectorAll('button, a, input[type="submit"], div[role="button"]'));
+                                const target = btns.find(el => {
+                                    const t = (el.innerText || el.value || '').toLowerCase();
+                                    return t.includes('generate free cline') || t.includes('generate');
+                                });
+                                if (target) {
+                                    target.scrollIntoView({behavior: 'instant', block: 'center'});
+                                    target.click();
+                                }
                             })();
                         """.trimIndent()
                         view?.evaluateJavascript(clickJs, null)
@@ -98,18 +104,31 @@ class CccamAndOscamService(private val context: Context) {
                                 if (extracted != null) finishOnce(extracted)
                                 else onLog("در انتظار تولید کد...")
                             }
-                        }, 4500)
+                        }, 5500)
                     }
                 }
 
-                handler.postDelayed({ finishOnce(null) }, 18_000)
+                handler.postDelayed({ finishOnce(null) }, 20_000)
                 webView.loadUrl(url)
             }
         }
 
     private fun parseUserFromText(text: String): String? {
         Regex("""(?im)^\s*user\s*=\s*([A-Za-z0-9._-]+)\s*$""").find(text)?.groupValues?.getOrNull(1)?.let { return it }
-        Regex("""(?im)^\s*C:\s+\S+\s+\d+\s+([A-Za-z0-9._-]+)\s+\S+""").find(text)?.groupValues?.getOrNull(1)?.let { return it }
+
+        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        for (i in lines.indices) {
+            if (lines[i].startsWith("C:", ignoreCase = true)) {
+                val parts = lines[i].split(Regex("""\s+"""))
+                if (parts.size >= 5) return parts[3]
+                if (i + 1 < lines.size) {
+                    val nextParts = lines[i + 1].split(Regex("""\s+"""))
+                    if (nextParts.isNotEmpty() && nextParts[0].matches(Regex("""[A-Za-z0-9._-]+"""))) {
+                        return nextParts[0]
+                    }
+                }
+            }
+        }
         return null
     }
 
