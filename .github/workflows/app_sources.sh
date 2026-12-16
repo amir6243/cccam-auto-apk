@@ -237,3 +237,13 @@ class CccamAndOscamService(private val context: Context) {
     }
 }
 EOF
+rm -f app/src/main/res/mipmap-*/ic_launcher*.xml
+mkdir -p app/src/main/res/mipmap-anydpi-v26 app/src/main/res/mipmap-mdpi app/src/main/res/mipmap-hdpi app/src/main/res/mipmap-xhdpi app/src/main/res/mipmap-xxhdpi app/src/main/res/mipmap-xxxhdpi
+
+for d in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+  printf '<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ic_cccam_logo"/>\n' > "app/src/main/res/$d/ic_launcher.xml"
+  cp "app/src/main/res/$d/ic_launcher.xml" "app/src/main/res/$d/ic_launcher_round.xml"
+done
+
+printf '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@drawable/ic_cccam_background"/><foreground android:drawable="@drawable/ic_cccam_foreground"/></adaptive-icon>\n' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
