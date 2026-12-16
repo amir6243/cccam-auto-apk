@@ -77,7 +77,7 @@ class CccamAndOscamService(private val context: Context) {
                     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
                 var lastSample = ""
-                var clickedFound = false
+                var clickStatus = "none"
                 var pageLoadedOnce = false
                 var finished = false
 
@@ -93,17 +93,42 @@ class CccamAndOscamService(private val context: Context) {
 
                 val dumpJs = """
                     (function() {
-                        const inputs = Array.from(document.querySelectorAll('input, textarea'))
-                            .map(i => (i.value || '').trim())
+                        const inputs = Array.from(document.querySelectorAll('input, textarea, pre, code'))
+                            .map(el => (el.value || el.innerText || el.textContent || '').trim())
                             .filter(v => v.length > 0);
                         const bodyText = document.body ? document.body.innerText : '';
                         return bodyText + '\n' + inputs.join('\n');
                     })();
                 """.trimIndent()
 
+                val clickJs = """
+                    (function() {
+                        const nodes = Array.from(document.querySelectorAll('button, a, input[type="submit"], input[type="button"], div, span'));
+                        const target = nodes.find(el => {
+                            const t = (el.innerText || el.value || '').trim().toLowerCase();
+                            return t.includes('generate free cline') || t === 'generate free cline now';
+                        }) || nodes.find(el => {
+                            const t = (el.innerText || el.value || '').trim().toLowerCase();
+                            return t.includes('generate');
+                        });
+                        if (!target) return 'NOT_FOUND';
+                        target.scrollIntoView({behavior: 'instant', block: 'center'});
+                        try { target.focus(); } catch (e) {}
+                        ['pointerdown', 'mousedown', 'mouseup', 'click'].forEach(evtName => {
+                            target.dispatchEvent(new MouseEvent(evtName, {bubbles: true, cancelable: true, view: window}));
+                        });
+                        try { target.click(); } catch (e) {}
+                        const clickableParent = target.closest('button, a, form');
+                        if (clickableParent && clickableParent !== target) {
+                            try { clickableParent.click(); } catch (e) {}
+                        }
+                        return 'CLICKED:' + ((target.innerText || target.value || '').trim().slice(0, 35));
+                    })();
+                """.trimIndent()
+
                 fun pollText(attempt: Int) {
                     if (finished) return
-                    viewOrNull(webView)?.evaluateJavascript(dumpJs) { rawText ->
+                    webView.evaluateJavascript(dumpJs) { rawText ->
                         if (finished) return@evaluateJavascript
                         val cleanText = rawText
                             ?.removeSurrounding("\"")
@@ -112,20 +137,14 @@ class CccamAndOscamService(private val context: Context) {
                             ?: ""
 
                         if (cleanText.isNotBlank()) {
-                            val interesting = cleanText.lines()
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() }
-                                .filter { line ->
-                                    val l = line.lowercase()
-                                    l.contains("user") || l.contains("pass") || l.contains("host") ||
-                                        l.contains("port") || l.contains("cfg") || l.startsWith("c:") ||
-                                        l.contains("cline") || l.contains("generate")
-                                }
-                            lastSample = if (interesting.isNotEmpty()) {
-                                interesting.takeLast(10).joinToString(" | ").take(280)
+                            val lines = cleanText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                            val afterClickIdx = lines.indexOfFirst { it.lowercase().contains("generate") }
+                            lastSample = if (afterClickIdx >= 0 && afterClickIdx + 1 < lines.size) {
+                                lines.subList(afterClickIdx + 1, minOf(lines.size, afterClickIdx + 9))
+                                    .joinToString(" | ")
+                                    .take(280)
                             } else {
-                                cleanText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                                    .take(10).joinToString(" | ").take(280)
+                                lines.takeLast(8).joinToString(" | ").take(280)
                             }
                         }
 
@@ -136,7 +155,7 @@ class CccamAndOscamService(private val context: Context) {
                             onLog("در انتظار تولید کد... ($attempt/6)")
                             handler.postDelayed({ pollText(attempt + 1) }, 2500)
                         } else {
-                            finishOnce(ScrapeOutcome(null, "clicked=$clickedFound | sample=$lastSample"))
+                            finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample"))
                         }
                     }
                 }
@@ -146,39 +165,24 @@ class CccamAndOscamService(private val context: Context) {
                         if (pageLoadedOnce) return
                         pageLoadedOnce = true
 
-                        val clickJs = """
-                            (function() {
-                                const nodes = Array.from(document.querySelectorAll('button, a, input, div, span'));
-                                const target = nodes.find(el => {
-                                    const t = (el.innerText || el.value || '').trim().toLowerCase();
-                                    return t.includes('generate free cline') || t === 'generate free cline now' || t.includes('generate');
-                                });
-                                if (target) {
-                                    target.scrollIntoView({behavior: 'instant', block: 'center'});
-                                    target.click();
-                                    return 'CLICKED';
-                                }
-                                return 'NOT_FOUND';
-                            })();
-                        """.trimIndent()
+                        handler.postDelayed({
+                            if (finished) return@postDelayed
+                            view?.evaluateJavascript(clickJs) { res ->
+                                clickStatus = res?.removeSurrounding("\"") ?: "null"
+                            }
+                        }, 1500)
 
-                        view?.evaluateJavascript(clickJs) { res ->
-                            if (res?.removeSurrounding("\"") == "CLICKED") clickedFound = true
-                        }
-
-                        handler.postDelayed({ pollText(1) }, 3500)
+                        handler.postDelayed({ pollText(1) }, 4500)
                     }
                 }
 
                 handler.postDelayed({
-                    finishOnce(ScrapeOutcome(null, "clicked=$clickedFound | sample=$lastSample"))
-                }, 22_000)
+                    finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample"))
+                }, 24_000)
 
                 webView.loadUrl(url)
             }
         }
-
-    private fun viewOrNull(webView: WebView): WebView? = webView
 
     private fun parseUserFromText(text: String): String? {
         Regex("""(?im)^\s*user\s*[:=]\s*([A-Za-z0-9._-]+)\s*$""").find(text)?.groupValues?.getOrNull(1)?.let { return it }
