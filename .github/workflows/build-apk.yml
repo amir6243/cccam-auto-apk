@@ -19,11 +19,15 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Run setup_project.sh
+      - name: Run setup_project.sh if present
         run: |
-          sed -i 's/\r$//' setup_project.sh
-          chmod +x setup_project.sh
-          ./setup_project.sh
+          if [ -f "setup_project.sh" ]; then
+            sed -i 's/\r$//' setup_project.sh
+            chmod +x setup_project.sh
+            ./setup_project.sh
+          else
+            echo "setup_project.sh not found, skipping."
+          fi
 
       - name: Run app_sources.sh
         run: |
