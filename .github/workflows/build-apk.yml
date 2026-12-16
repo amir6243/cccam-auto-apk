@@ -1,30 +1,114 @@
 name: Build APK
 
 on:
-  workflow_dispatch:
   push:
     branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
           java-version: '17'
+          distribution: 'temurin'
 
-      - name: Build Android APK
+      - name: Run setup_project.sh
         run: |
-          chmod +x .github/workflows/setup_project.sh .github/workflows/app_sources.sh
-          ./.github/workflows/setup_project.sh
-          ./.github/workflows/app_sources.sh
-          gradle wrapper --gradle-version 8.7
-          ./gradlew assembleDebug
+          chmod +x setup_project.sh
+          ./setup_project.sh
 
-      - uses: actions/upload-artifact@v4
+      - name: Run app_sources.sh
+        run: |
+          chmod +x app_sources.sh
+          ./app_sources.sh
+
+      - name: Configure fixed debug signing key
+        run: |
+          KEYSTORE_PATH="$PWD/app/debug-fixed.keystore"
+          if [ ! -f "$KEYSTORE_PATH" ]; then
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -alias cc_auto_key \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass android123 \
+              -keypass android123 \
+              -dname "CN=CCcamAuto, OU=Dev, O=Local, L=Tehran, S=Tehran, C=IR"
+          fi
+
+          GRADLE_FILE=""
+          if [ -f "app/build.gradle.kts" ]; then
+            GRADLE_FILE="app/build.gradle.kts"
+          elif [ -f "app/build.gradle" ]; then
+            GRADLE_FILE="app/build.gradle"
+          fi
+
+          if [ -n "$GRADLE_FILE" ]; then
+            python3 - << 'PYEOF'
+from pathlib import Path
+
+p = Path("app/build.gradle.kts")
+if not p.exists():
+    p = Path("app/build.gradle")
+
+text = p.read_text(encoding="utf-8")
+ks_path = str(Path("app/debug-fixed.keystore").resolve()).replace("\\", "/")
+
+if p.name.endswith(".kts"):
+    block = f'''
+android {{
+    signingConfigs {{
+        create("fixedDebug") {{
+            storeFile = file("{ks_path}")
+            storePassword = "android123"
+            keyAlias = "cc_auto_key"
+            keyPassword = "android123"
+        }}
+    }}
+    buildTypes {{
+        getByName("debug") {{
+            signingConfig = signingConfigs.getByName("fixedDebug")
+        }}
+    }}
+}}
+'''
+else:
+    block = f'''
+android {{
+    signingConfigs {{
+        fixedDebug {{
+            storeFile file("{ks_path}")
+            storePassword "android123"
+            keyAlias "cc_auto_key"
+            keyPassword "android123"
+        }}
+    }}
+    buildTypes {{
+        debug {{
+            signingConfig signingConfigs.fixedDebug
+        }}
+    }}
+}}
+'''
+
+p.write_text(text + "\n" + block, encoding="utf-8")
+print("Updated", p)
+PYEOF
+          fi
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
         with:
           name: CCcam-Auto-APK
           path: app/build/outputs/apk/debug/app-debug.apk
