@@ -103,14 +103,21 @@ class CccamAndOscamService(private val context: Context) {
 
                 val clickJs = """
                     (function() {
-                        const nodes = Array.from(document.querySelectorAll('button, a, input[type="submit"], input[type="button"], div, span'));
-                        const target = nodes.find(el => {
+                        const all = Array.from(document.querySelectorAll('button, a, input[type="submit"], input[type="button"], [role="button"], div, span'));
+                        const candidates = all.filter(el => {
                             const t = (el.innerText || el.value || '').trim().toLowerCase();
-                            return t.includes('generate free cline') || t === 'generate free cline now';
-                        }) || nodes.find(el => {
-                            const t = (el.innerText || el.value || '').trim().toLowerCase();
-                            return t.includes('generate');
+                            return t.includes('generate free cline') || t.includes('generate');
                         });
+                        candidates.sort((a, b) => {
+                            const la = (a.innerText || a.value || '').trim().length;
+                            const lb = (b.innerText || b.value || '').trim().length;
+                            return la - lb;
+                        });
+                        const target = candidates.find(el => {
+                            const t = (el.innerText || el.value || '').trim().toLowerCase();
+                            return t.includes('generate free cline');
+                        }) || candidates[0];
+
                         if (!target) return 'NOT_FOUND';
                         target.scrollIntoView({behavior: 'instant', block: 'center'});
                         try { target.focus(); } catch (e) {}
@@ -118,11 +125,11 @@ class CccamAndOscamService(private val context: Context) {
                             target.dispatchEvent(new MouseEvent(evtName, {bubbles: true, cancelable: true, view: window}));
                         });
                         try { target.click(); } catch (e) {}
-                        const clickableParent = target.closest('button, a, form');
-                        if (clickableParent && clickableParent !== target) {
-                            try { clickableParent.click(); } catch (e) {}
+                        const btnOrLink = target.closest('button, a, [role="button"]');
+                        if (btnOrLink && btnOrLink !== target) {
+                            try { btnOrLink.click(); } catch (e) {}
                         }
-                        return 'CLICKED:' + ((target.innerText || target.value || '').trim().slice(0, 35));
+                        return 'CLICKED:' + ((target.innerText || target.value || '').trim().replace(/\s+/g, ' ').slice(0, 40));
                     })();
                 """.trimIndent()
 
@@ -138,9 +145,12 @@ class CccamAndOscamService(private val context: Context) {
 
                         if (cleanText.isNotBlank()) {
                             val lines = cleanText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                            val afterClickIdx = lines.indexOfFirst { it.lowercase().contains("generate") }
-                            lastSample = if (afterClickIdx >= 0 && afterClickIdx + 1 < lines.size) {
-                                lines.subList(afterClickIdx + 1, minOf(lines.size, afterClickIdx + 9))
+                            val cfgIdx = lines.indexOfFirst {
+                                val l = it.lowercase()
+                                l.contains("cccam.cfg") || l.startsWith("c:") || l.contains("user")
+                            }
+                            lastSample = if (cfgIdx >= 0) {
+                                lines.subList(cfgIdx, minOf(lines.size, cfgIdx + 8))
                                     .joinToString(" | ")
                                     .take(280)
                             } else {
