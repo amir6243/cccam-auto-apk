@@ -19,6 +19,9 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Run setup_project.sh if present
         run: |
           SETUP_PATH=""
@@ -63,7 +66,19 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          else
+            GRADLE_W=$(find . -maxdepth 3 -name "gradlew" | head -n 1)
+            if [ -n "$GRADLE_W" ]; then
+              chmod +x "$GRADLE_W"
+              "$GRADLE_W" assembleDebug
+            else
+              gradle assembleDebug
+            fi
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
