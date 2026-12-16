@@ -200,13 +200,10 @@ class CccamAndOscamService(private val context: Context) {
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         for (i in lines.indices) {
             if (lines[i].startsWith("C:", ignoreCase = true)) {
-                val parts = lines[i].split(Regex("""\s+"""))
-                if (parts.size >= 5) return parts[3]
-                if (i + 1 < lines.size) {
-                    val nextParts = lines[i + 1].split(Regex("""\s+"""))
-                    if (nextParts.isNotEmpty() && nextParts[0].matches(Regex("""[A-Za-z0-9._-]+"""))) {
-                        return nextParts[0]
-                    }
+                val combined = if (i + 1 < lines.size) "${lines[i]} ${lines[i + 1]}" else lines[i]
+                val match = Regex("""(?i)\bC:\s+\S+\s+\d+\s+([A-Za-z0-9._-]+)\s+\S+""").find(combined)
+                if (match != null) {
+                    return match.groupValues[1]
                 }
             }
         }
