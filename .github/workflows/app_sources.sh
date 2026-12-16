@@ -273,3 +273,79 @@ EOF
 
 printf '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@drawable/ic_cccam_background"/><foreground android:drawable="@drawable/ic_cccam_foreground"/></adaptive-icon>\n' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
 cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+cat << 'EOF' > app/src/main/java/com/example/cccamautoupdater/MainActivity.kt
+package com.example.cccamautoupdater
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                var isRunning by remember { mutableStateOf(false) }
+                var statusText by remember { mutableStateOf("آماده به کار") }
+                val scope = rememberCoroutineScope()
+                val service = remember { CccamAndOscamService(this@MainActivity) }
+
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_cccam_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(84.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("آپدیت خودکار CCcam", style = MaterialTheme.typography.headlineSmall)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("ریسیور: ${AppConfig.OSCAM_BASE_URL}", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    Button(
+                        onClick = {
+                            if (!isRunning) {
+                                isRunning = true
+                                statusText = "در حال اجرا..."
+                                scope.launch {
+                                    val res = try {
+                                        service.runFullUpdate { statusText = it }
+                                    } catch (e: Throwable) {
+                                        Result.failure(e)
+                                    }
+                                    statusText = res.fold(onSuccess = { it }, onFailure = { "خطا: ${it.message}" })
+                                    isRunning = false
+                                }
+                            }
+                        },
+                        enabled = !isRunning,
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
+                    ) {
+                        Text(if (isRunning) "در حال انجام..." else "استارت")
+                    }
+
+                    Spacer(modifier = Modifier.height(20.dp))
+                    if (isRunning) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                    Text(statusText, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
+}
+EOF
