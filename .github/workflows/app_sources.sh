@@ -29,18 +29,29 @@ object AppConfig {
     const val HUB_LABEL = "cccamhub_free"
 }
 
+private data class ScrapeOutcome(
+    val username: String?,
+    val debugInfo: String
+)
+
 class CccamAndOscamService(private val context: Context) {
     private val client = OkHttpClient()
 
     suspend fun runFullUpdate(onLog: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
         try {
             onLog("دریافت یوزرنیم از CCCamGalaxy...")
-            val galaxyUser = fetchUserFromSite(AppConfig.GALAXY_URL, onLog)
-                ?: return@withContext Result.failure(IllegalStateException("یوزرنیم Galaxy پیدا نشد"))
+            val galaxyRes = fetchUserFromSite(AppConfig.GALAXY_URL, onLog)
+            val galaxyUser = galaxyRes.username
+                ?: return@withContext Result.failure(
+                    IllegalStateException("یوزرنیم Galaxy پیدا نشد\n---\n${galaxyRes.debugInfo}")
+                )
 
             onLog("دریافت یوزرنیم از CCCamHub...")
-            val hubUser = fetchUserFromSite(AppConfig.HUB_URL, onLog)
-                ?: return@withContext Result.failure(IllegalStateException("یوزرنیم Hub پیدا نشد"))
+            val hubRes = fetchUserFromSite(AppConfig.HUB_URL, onLog)
+            val hubUser = hubRes.username
+                ?: return@withContext Result.failure(
+                    IllegalStateException("یوزرنیم Hub پیدا نشد\n---\n${hubRes.debugInfo}")
+                )
 
             onLog("ثبت ${AppConfig.GALAXY_LABEL}: $galaxyUser")
             updateOscamReaderUser(AppConfig.GALAXY_LABEL, galaxyUser)
@@ -55,7 +66,7 @@ class CccamAndOscamService(private val context: Context) {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private suspend fun fetchUserFromSite(url: String, onLog: (String) -> Unit): String? =
+    private suspend fun fetchUserFromSite(url: String, onLog: (String) -> Unit): ScrapeOutcome =
         suspendCancellableCoroutine { cont ->
             val handler = Handler(Looper.getMainLooper())
             handler.post {
@@ -65,14 +76,17 @@ class CccamAndOscamService(private val context: Context) {
                 webView.settings.userAgentString =
                     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
+                var lastSample = ""
+                var clickedFound = false
                 var finished = false
-                fun finishOnce(result: String?) {
+
+                fun finishOnce(outcome: ScrapeOutcome) {
                     if (!finished) {
                         finished = true
                         handler.removeCallbacksAndMessages(null)
                         webView.stopLoading()
                         webView.destroy()
-                        if (cont.isActive) cont.resume(result)
+                        if (cont.isActive) cont.resume(outcome)
                     }
                 }
 
@@ -80,35 +94,66 @@ class CccamAndOscamService(private val context: Context) {
                     override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                         val clickJs = """
                             (function() {
-                                const btns = Array.from(document.querySelectorAll('button, a, input[type="submit"], div[role="button"]'));
-                                const target = btns.find(el => {
-                                    const t = (el.innerText || el.value || '').toLowerCase();
-                                    return t.includes('generate free cline') || t.includes('generate');
+                                const nodes = Array.from(document.querySelectorAll('button, a, input, div, span'));
+                                const target = nodes.find(el => {
+                                    const t = (el.innerText || el.value || '').trim().toLowerCase();
+                                    return t.includes('generate free cline') || t === 'generate free cline now' || t.includes('generate');
                                 });
                                 if (target) {
                                     target.scrollIntoView({behavior: 'instant', block: 'center'});
                                     target.click();
+                                    return 'CLICKED:' + (target.innerText || target.value || '').trim().slice(0, 40);
                                 }
+                                return 'NOT_FOUND';
                             })();
                         """.trimIndent()
-                        view?.evaluateJavascript(clickJs, null)
 
-                        handler.postDelayed({
-                            view?.evaluateJavascript("document.body ? document.body.innerText : ''") { rawText ->
-                                val cleanText = rawText
-                                    ?.removeSurrounding("\"")
-                                    ?.replace("\\n", "\n")
-                                    ?.replace("\\u003d", "=")
-                                    ?: ""
-                                val extracted = parseUserFromText(cleanText)
-                                if (extracted != null) finishOnce(extracted)
-                                else onLog("در انتظار تولید کد...")
-                            }
-                        }, 5500)
+                        view?.evaluateJavascript(clickJs) { res ->
+                            val cleanRes = res?.removeSurrounding("\"") ?: ""
+                            if (cleanRes.startsWith("CLICKED:")) clickedFound = true
+                        }
+
+                        fun checkTextOnce(delayMs: Long) {
+                            handler.postDelayed({
+                                if (finished) return@postDelayed
+                                view?.evaluateJavascript("document.body ? document.body.innerText : ''") { rawText ->
+                                    val cleanText = rawText
+                                        ?.removeSurrounding("\"")
+                                        ?.replace("\\n", "\n")
+                                        ?.replace("\\u003d", "=")
+                                        ?: ""
+                                    if (cleanText.isNotBlank()) {
+                                        lastSample = cleanText.lines()
+                                            .map { it.trim() }
+                                            .filter { it.isNotEmpty() }
+                                            .takeLast(14)
+                                            .joinToString(" | ")
+                                            .take(260)
+                                    }
+                                    val extracted = parseUserFromText(cleanText)
+                                    if (extracted != null) {
+                                        finishOnce(ScrapeOutcome(extracted, "OK"))
+                                    } else {
+                                        onLog("در انتظار تولید کد...")
+                                    }
+                                }
+                            }, delayMs)
+                        }
+
+                        checkTextOnce(4500)
+                        checkTextOnce(9500)
                     }
                 }
 
-                handler.postDelayed({ finishOnce(null) }, 20_000)
+                handler.postDelayed({
+                    finishOnce(
+                        ScrapeOutcome(
+                            null,
+                            "clicked=$clickedFound | sample=$lastSample"
+                        )
+                    )
+                }, 18_000)
+
                 webView.loadUrl(url)
             }
         }
