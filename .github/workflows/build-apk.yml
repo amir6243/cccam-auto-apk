@@ -33,75 +33,12 @@ jobs:
         run: |
           KEYSTORE_PATH="$PWD/app/debug-fixed.keystore"
           if [ ! -f "$KEYSTORE_PATH" ]; then
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_PATH" \
-              -alias cc_auto_key \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass android123 \
-              -keypass android123 \
-              -dname "CN=CCcamAuto, OU=Dev, O=Local, L=Tehran, S=Tehran, C=IR"
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -alias cc_auto_key -keyalg RSA -keysize 2048 -validity 10000 -storepass android123 -keypass android123 -dname "CN=CCcamAuto, OU=Dev, O=Local, L=Tehran, S=Tehran, C=IR"
           fi
-
-          GRADLE_FILE=""
           if [ -f "app/build.gradle.kts" ]; then
-            GRADLE_FILE="app/build.gradle.kts"
+            printf '\nandroid {\n    signingConfigs {\n        create("fixedDebug") {\n            storeFile = file("debug-fixed.keystore")\n            storePassword = "android123"\n            keyAlias = "cc_auto_key"\n            keyPassword = "android123"\n        }\n    }\n    buildTypes {\n        getByName("debug") {\n            signingConfig = signingConfigs.getByName("fixedDebug")\n        }\n    }\n}\n' >> app/build.gradle.kts
           elif [ -f "app/build.gradle" ]; then
-            GRADLE_FILE="app/build.gradle"
-          fi
-
-          if [ -n "$GRADLE_FILE" ]; then
-            python3 - << 'PYEOF'
-from pathlib import Path
-
-p = Path("app/build.gradle.kts")
-if not p.exists():
-    p = Path("app/build.gradle")
-
-text = p.read_text(encoding="utf-8")
-ks_path = str(Path("app/debug-fixed.keystore").resolve()).replace("\\", "/")
-
-if p.name.endswith(".kts"):
-    block = f'''
-android {{
-    signingConfigs {{
-        create("fixedDebug") {{
-            storeFile = file("{ks_path}")
-            storePassword = "android123"
-            keyAlias = "cc_auto_key"
-            keyPassword = "android123"
-        }}
-    }}
-    buildTypes {{
-        getByName("debug") {{
-            signingConfig = signingConfigs.getByName("fixedDebug")
-        }}
-    }}
-}}
-'''
-else:
-    block = f'''
-android {{
-    signingConfigs {{
-        fixedDebug {{
-            storeFile file("{ks_path}")
-            storePassword "android123"
-            keyAlias "cc_auto_key"
-            keyPassword "android123"
-        }}
-    }}
-    buildTypes {{
-        debug {{
-            signingConfig signingConfigs.fixedDebug
-        }}
-    }}
-}}
-'''
-
-p.write_text(text + "\n" + block, encoding="utf-8")
-print("Updated", p)
-PYEOF
+            printf '\nandroid {\n    signingConfigs {\n        fixedDebug {\n            storeFile file("debug-fixed.keystore")\n            storePassword "android123"\n            keyAlias "cc_auto_key"\n            keyPassword "android123"\n        }\n    }\n    buildTypes {\n        debug {\n            signingConfig signingConfigs.fixedDebug\n        }\n    }\n}\n' >> app/build.gradle
           fi
 
       - name: Build Debug APK
