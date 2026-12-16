@@ -2,6 +2,43 @@
 set -e
 
 mkdir -p app/src/main/java/com/example/cccamautoupdater
+mkdir -p app/src/main/res/drawable
+mkdir -p app/src/main/res/mipmap-anydpi-v26
+
+cat << 'EOF' > app/src/main/res/drawable/ic_cccam_logo.xml
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#1B1F3B"
+        android:pathData="M0,0h108v108h-108z" />
+    <path
+        android:fillColor="#6C4CF1"
+        android:pathData="M54,20 L82,36 L82,72 L54,88 L26,72 L26,36 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,32 L70,42 L70,66 L54,76 L38,66 L38,42 Z" />
+    <path
+        android:fillColor="#1B1F3B"
+        android:pathData="M47,45 L61,54 L47,63 Z" />
+</vector>
+EOF
+
+cat << 'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_cccam_logo" />
+    <foreground android:drawable="@drawable/ic_cccam_logo" />
+</adaptive-icon>
+EOF
+
+cat << 'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_cccam_logo" />
+    <foreground android:drawable="@drawable/ic_cccam_logo" />
+</adaptive-icon>
+EOF
 
 cat << 'EOF' > app/src/main/java/com/example/cccamautoupdater/CccamAndOscamService.kt
 package com.example.cccamautoupdater
@@ -145,24 +182,25 @@ class CccamAndOscamService(private val context: Context) {
 
                         if (cleanText.isNotBlank()) {
                             val lines = cleanText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                            val cfgIdx = lines.indexOfFirst {
-                                val l = it.lowercase()
-                                l.contains("cccam.cfg") || l.startsWith("c:") || l.contains("user")
+                            val cLineIdx = lines.indexOfFirst { line ->
+                                Regex("""(?i)^c:\s*\S+""").containsMatchIn(line) ||
+                                    line.contains("39000") ||
+                                    line.contains("successfully", ignoreCase = true)
                             }
-                            lastSample = if (cfgIdx >= 0) {
-                                lines.subList(cfgIdx, minOf(lines.size, cfgIdx + 8))
+                            lastSample = if (cLineIdx >= 0) {
+                                lines.subList(cLineIdx, minOf(lines.size, cLineIdx + 6))
                                     .joinToString(" | ")
                                     .take(280)
                             } else {
-                                lines.takeLast(8).joinToString(" | ").take(280)
+                                lines.filter { it.length in 3..80 }.takeLast(6).joinToString(" | ").take(280)
                             }
                         }
 
                         val extracted = parseUserFromText(cleanText)
                         if (extracted != null) {
                             finishOnce(ScrapeOutcome(extracted, "OK"))
-                        } else if (attempt < 6) {
-                            onLog("در انتظار تولید کد... ($attempt/6)")
+                        } else if (attempt < 9) {
+                            onLog("در انتظار تولید کد... ($attempt/9)")
                             handler.postDelayed({ pollText(attempt + 1) }, 2500)
                         } else {
                             finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample"))
@@ -182,13 +220,13 @@ class CccamAndOscamService(private val context: Context) {
                             }
                         }, 1500)
 
-                        handler.postDelayed({ pollText(1) }, 4500)
+                        handler.postDelayed({ pollText(1) }, 4000)
                     }
                 }
 
                 handler.postDelayed({
                     finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample"))
-                }, 24_000)
+                }, 30_000)
 
                 webView.loadUrl(url)
             }
@@ -199,7 +237,7 @@ class CccamAndOscamService(private val context: Context) {
 
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         for (i in lines.indices) {
-            if (lines[i].startsWith("C:", ignoreCase = true)) {
+            if (Regex("""(?i)^c:\s*\S+""").containsMatchIn(lines[i])) {
                 val combined = if (i + 1 < lines.size) "${lines[i]} ${lines[i + 1]}" else lines[i]
                 val match = Regex("""(?i)\bC:\s+\S+\s+\d+\s+([A-Za-z0-9._-]+)\s+\S+""").find(combined)
                 if (match != null) {
@@ -297,11 +335,13 @@ package com.example.cccamautoupdater
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -322,6 +362,12 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_cccam_logo),
+                        contentDescription = "لوگوی برنامه",
+                        modifier = Modifier.size(84.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
                     Text("آپدیت خودکار CCcam", style = MaterialTheme.typography.headlineSmall)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("ریسیور: ${AppConfig.OSCAM_BASE_URL}", style = MaterialTheme.typography.bodyMedium)
