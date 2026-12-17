@@ -746,43 +746,66 @@ class CccamAndOscamService(private val context: Context) {
         }
 
     private fun parseOscamData(text: String): OscamLineData? {
-        val deviceMatch = Regex("""(?im)^\s*(?:device|host|server)\s*[:=\s]+\s*([^\s#;]+(?:\s*,\s*\d+|\s*:\s*\d+)?)\s*$""").find(text)
-        val userMatch = Regex("""(?im)^\s*(?:user|username|login)\s*[:=\s]+\s*([A-Za-z0-9._-]+)\s*$""").find(text)
-        val passMatch = Regex("""(?im)^\s*(?:password|pass)\s*[:=\s]+\s*([A-Za-z0-9._-]+)\s*$""").find(text)
-        val portMatch = Regex("""(?im)^\s*port\s*[:=\s]+\s*(\d+)\s*$""").find(text)
-
-        var device = deviceMatch?.groupValues?.getOrNull(1)?.replace(Regex("\\s*,\\s*"), ",")?.trim()
-        val portVal = portMatch?.groupValues?.getOrNull(1)?.trim()
-        if (device != null && !device.contains(",") && !device.contains(":") && !portVal.isNullOrBlank()) {
-            device = "$device,$portVal"
-        }
-        var user = userMatch?.groupValues?.getOrNull(1)?.trim()
-        var password = passMatch?.groupValues?.getOrNull(1)?.trim()
-
-        if (device == null || user == null || password == null) {
-            val cLine = Regex("""(?i)\bC:\s+(\S+)\s+(\d+)\s+([A-Za-z0-9._-]+)(?:\s+([A-Za-z0-9._-]+))?""").find(text)
-            if (cLine != null) {
-                val host = cLine.groupValues[1]
-                val port = cLine.groupValues[2]
-                val cUser = cLine.groupValues[3]
-                val cPass = cLine.groupValues.getOrNull(4)?.takeIf { it.isNotBlank() }
-                if (device == null) device = "$host,$port"
-                if (user == null) user = cUser
-                if (password == null && cPass != null) password = cPass
+        val cleanText = text.replace("\r", "\n")
+        val cLine = Regex("""(?i)\bC:\s+([A-Za-z0-9.-]+)\s+(\d{2,5})\s+([A-Za-z0-9._-]+)(?:\s+([A-Za-z0-9._-]+))?""").find(cleanText)
+        if (cLine != null) {
+            val host = cLine.groupValues[1].trim()
+            val port = cLine.groupValues[2].trim()
+            val cUser = cLine.groupValues[3].trim()
+            val cPass = cLine.groupValues.getOrNull(4)?.trim()?.takeIf { it.isNotBlank() }
+            if (host.contains(".") && !host.equals("localhost", true)) {
+                return OscamLineData(
+                    device = "$host,$port",
+                    user = cUser,
+                    password = cPass
+                )
             }
         }
 
-        if (device == null && user == null && password == null) return null
+        fun extractField(keys: List<String>): String? {
+            val joinedKeys = keys.joinToString("|")
+            val re = Regex("(?im)^\\s*(?:" + joinedKeys + ")\\b\\s*[:=\\-]?\\s*([^\\r\\n#;]+)$")
+            for (m in re.findAll(cleanText)) {
+                val rawVal = m.groupValues.getOrNull(1)?.trim().orEmpty()
+                val low = rawVal.lowercase()
+                if (rawVal.isBlank()) continue
+                if (low.startsWith("http") || low.contains("uptime") || low.contains("visa") || low.contains("paypal")) continue
+                return rawVal
+            }
+            return null
+        }
 
-        val group = Regex("""(?im)^\s*group\s*=\s*([0-9]+)\s*$""").find(text)?.groupValues?.getOrNull(1) ?: "1"
-        val ver = Regex("""(?im)^\s*cccversion\s*=\s*([0-9.]+)\s*$""").find(text)?.groupValues?.getOrNull(1) ?: "2.3.0"
-        val hops = Regex("""(?im)^\s*cccmaxhops\s*=\s*([0-9]+)\s*$""").find(text)?.groupValues?.getOrNull(1) ?: "2"
-        val keepAlive = Regex("""(?im)^\s*ccckeepalive\s*=\s*([01])\s*$""").find(text)?.groupValues?.getOrNull(1) ?: "1"
+        var hostVal = extractField(listOf("host", "server", "hostname", "cccam\\s*server", "c-line\\s*host"))
+        val portVal = extractField(listOf("port", "cccam\\s*port"))?.let {
+            Regex("""\b(\d{2,5})\b""").find(it)?.groupValues?.getOrNull(1)
+        }
+        val userVal = extractField(listOf("user", "username", "login"))
+        val passVal = extractField(listOf("password", "pass"))
+
+        if (hostVal == null) {
+            val devRaw = extractField(listOf("device"))
+            if (devRaw != null && !devRaw.contains("uptime", true)) {
+                hostVal = devRaw
+            }
+        }
+
+        val finalDevice = when {
+            hostVal != null && (hostVal.contains(",") || hostVal.contains(":")) -> hostVal.replace(":", ",").replace(Regex("\s*,\s*"), ",")
+            hostVal != null && portVal != null -> "$hostVal,$portVal"
+            else -> null
+        }
+
+        if (finalDevice == null && userVal == null && passVal == null) return null
+
+        val group = Regex("""(?im)^\s*group\s*=\s*([0-9]+)\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
+        val ver = Regex("""(?im)^\s*cccversion\s*=\s*([0-9.]+)\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2.3.0"
+        val hops = Regex("""(?im)^\s*cccmaxhops\s*=\s*([0-9]+)\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2"
+        val keepAlive = Regex("""(?im)^\s*ccckeepalive\s*=\s*([01])\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
 
         return OscamLineData(
-            device = device,
-            user = user,
-            password = password,
+            device = finalDevice,
+            user = userVal,
+            password = passVal,
             group = group,
             cccVersion = ver,
             cccMaxHops = hops,
@@ -1047,10 +1070,10 @@ class MainActivity : ComponentActivity() {
                     knownUsers = service.getAllKnownUsers()
                 }
 
-                fun refreshPluginStatus() {
+                fun refreshPluginStatus(silent: Boolean = false) {
                     scope.launch {
                         val res = try {
-                            service.fetchReadersStatusList { msg -> appendLog(msg) }
+                            service.fetchReadersStatusList { msg -> if (!silent) appendLog(msg) }
                         } catch (e: Throwable) {
                             Result.failure(e)
                         }
@@ -1069,7 +1092,13 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) {
                     refreshState()
-                    refreshPluginStatus()
+                    refreshPluginStatus(silent = false)
+                    while (true) {
+                        kotlinx.coroutines.delay(5000L)
+                        if (!isRunning) {
+                            refreshPluginStatus(silent = true)
+                        }
+                    }
                 }
 
                 Column(
@@ -1109,7 +1138,7 @@ class MainActivity : ComponentActivity() {
                                 readerItems.forEach { item ->
                                     val isConnected = item.connectedText.contains("CONNECTED", true) ||
                                         item.connectedText.contains("OK", true) ||
-                                        (item.enabled && !item.connectedText.contains("500"))
+                                        item.connectedText.contains("card", true)
                                     val rowColor = if (isConnected) Color(0xFF1B5E20) else Color(0xFFB71C1C)
                                     val badge = if (item.enabled) "روشن" else "خاموش"
                                     Text(
@@ -1444,6 +1473,38 @@ class MainActivity : ComponentActivity() {
                                     MaterialTheme.colorScheme.onSurface
                                 }
                             )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { copyText("log", statusText) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("\u06a9\u067e\u06cc \u0644\u0627\u06af")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    val dir = android.os.Environment.getExternalStoragePublicDirectory(
+                                        android.os.Environment.DIRECTORY_DOWNLOADS
+                                    )
+                                    if (!dir.exists()) dir.mkdirs()
+                                    val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                                        .format(java.util.Date())
+                                    val outFile = java.io.File(dir, "cccam_log_$ts.txt")
+                                    outFile.writeText(statusText, Charsets.UTF_8)
+                                    copiedMessage = "\u0641\u0627\u06cc\u0644 \u0630\u062e\u06cc\u0631\u0647 \u0634\u062f: ${outFile.name}"
+                                } catch (e: Exception) {
+                                    copiedMessage = "\u062e\u0637\u0627 \u062f\u0631 \u0630\u062e\u06cc\u0631\u0647 \u0644\u0627\u06af: ${e.message}"
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("\u062f\u0627\u0646\u0644\u0648\u062f \u0644\u0627\u06af (.txt)")
                         }
                     }
                     Spacer(modifier = Modifier.height(24.dp))
