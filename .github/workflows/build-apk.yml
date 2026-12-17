@@ -74,7 +74,7 @@ jobs:
             GRADLE_W=$(find . -maxdepth 3 -name "gradlew" | head -n 1)
             if [ -n "$GRADLE_W" ]; then
               chmod +x "$GRADLE_W"
-              "$GRADLE_W" assembleDebug
+           for   "$GRADLE_W" assembleDebug
             else
               gradle assembleDebug
             fi
@@ -85,4 +85,13 @@ jobs:
         with:
           name: CCcam-Auto-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-for d in app/src/main/res/mipmap-*; do [ -d "$d" ] && cp -f ic_launcher.png "$d/ic_launcher.png" && cp -f ic_launcher.png "$d/ic_launcher_round.png" 2>/dev/null || true; done
+          - name: Apply custom app icon
+    run: |
+      if [ -f "ic_launcher.png" ]; then
+        for d in app/src/main/res/mipmap-*; do
+          if [ -d "$d" ]; then
+            cp -f ic_launcher.png "$d/ic_launcher.png"
+            cp -f ic_launcher.png "$d/ic_launcher_round.png" 2>/dev/null || true
+          fi
+        done
+      fi
