@@ -696,48 +696,79 @@ class CccamAndOscamService(private val context: Context) {
         }
 
     private fun parseOscamData(text: String): OscamLineData? {
-        val cleanText = text.replace(\r, \n)
-        val cLineRe = Regex("""(?im)(?:^|\\s)C:\\s+([A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+)\\s+(\\d{2,5})\\s+([A-Za-z0-9._-]+)(?:\\s+([A-Za-z0-9._-]+))?""")
-        val cMatch = cLineRe.find(cleanText)
-        if (cMatch != null) {
-            val host = cMatch.groupValues[1].trim()
-            val port = cMatch.groupValues[2].trim()
-            val cUser = cMatch.groupValues[3].trim()
-            val cPass = cMatch.groupValues.getOrNull(4)?.trim()?.takeIf { it.isNotBlank() }
-            if (!host.equals("localhost", true) && cUser.length >= 2) {
-                return OscamLineData(device = "$host,$port", user = cUser, password = cPass)
-            }
+    val cleanText = text.replace("\r", "\n")
+
+    val cLineRe = Regex("(?im)(?:^|\\s)C:\\s+([A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+)\\s+(\\d{2,5})\\s+([A-Za-z0-9._-]+)(?:\\s+([A-Za-z0-9._-]+))?")
+    val cMatch = cLineRe.find(cleanText)
+    if (cMatch != null) {
+        val host = cMatch.groupValues[1].trim()
+        val port = cMatch.groupValues[2].trim()
+        val cUser = cMatch.groupValues[3].trim()
+        val cPass = cMatch.groupValues.getOrNull(4)?.trim()?.takeIf { it.isNotBlank() }
+        if (!host.equals("localhost", true) && cUser.length >= 2) {
+            return OscamLineData(
+                device = "$host,$port",
+                user = cUser,
+                password = cPass
+            )
         }
-        fun cleanKeyValue(keys: List<String>, allowSpacesInVal: Boolean = false): String? {
-            val joined = keys.joinToString("|")
-            val re = Regex("(?im)^[ \t]*(?:" + joined + ")[ \t]*[:=][ \t]*([^\r\n#;]+)$")
-            for (m in re.findAll(cleanText)) {
-                val raw1 = m.groupValues.getOrNull(1)?.trim().orEmpty()
-                var v = raw1.trim('"', "'")
-                if (v.isBlank()) continue
-                val low = v.lowercase()
-                if (low.startsWith("http") || low.contains("uptime") || low.contains("review") || low.contains("visa") || low.contains("paypal") || low.contains("generator")) continue
-                if (!allowSpacesInVal) v = v.split(Regex("[ \t]+")).firstOrNull().orEmpty()
-                if (v.isNotBlank()) return v
-            }
-            return null
-        }
-        val devRaw = cleanKeyValue(listOf("device", "host", "server", "hostname"))
-        val portRaw = cleanKeyValue(listOf("port"))?.let { pStr -> Regex(f"{dbs}b({dbs}d{{2,5}}){dbs}b").find(pStr)?.groupValues?.getOrNull(1) }
-        val userVal = cleanKeyValue(listOf("user", "username", "login"))
-        val passVal = cleanKeyValue(listOf("password", "pass"))
-        val finalDevice = when {
-            devRaw != null && (devRaw.contains(",") || devRaw.contains(":")) -> devRaw.replace(":", ",").replace(Regex("[ \t]*,[ \t]*"), ",")
-            devRaw != null && portRaw != null -> "$devRaw,$portRaw"
-            else -> null
-        }
-        if (finalDevice == null || userVal == null) return null
-        val group = Regex("""(?im)^[ \t]*group[ \t]*=[ \t]*([0-9]+)[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
-        val ver = Regex("""(?im)^[ \t]*cccversion[ \t]*=[ \t]*([0-9.]+)[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2.3.0"
-        val hops = Regex("""(?im)^[ \t]*cccmaxhops[ \t]*=[ \t]*([0-9]+)[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2"
-        val keepAlive = Regex("""(?im)^[ \t]*ccckeepalive[ \t]*=[ \t]*([01])[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
-        return OscamLineData(device = finalDevice, user = userVal, password = passVal, group = group, cccVersion = ver, cccMaxHops = hops, cccKeepAlive = keepAlive)
     }
+
+    fun cleanKeyValue(keys: List<String>, allowSpaces: Boolean = false): String? {
+        val joined = keys.joinToString("|")
+        val re = Regex("(?im)^[ \t]*(?:" + joined + ")[ \t]*[:=][ \t]*([^\r\n#;]+)$")
+        for (m in re.findAll(cleanText)) {
+            val raw1 = m.groupValues.getOrNull(1)?.trim().orEmpty()
+            var v = raw1.trim('"', '\'')
+            if (v.isBlank()) continue
+            val low = v.lowercase()
+            if (
+                low.startsWith("http") ||
+                low.contains("uptime") ||
+                low.contains("review") ||
+                low.contains("visa") ||
+                low.contains("paypal") ||
+                low.contains("generator")
+            ) continue
+            if (!allowSpaces) {
+                v = v.split(Regex("[ \t]+")).firstOrNull().orEmpty()
+            }
+            if (v.isNotBlank()) return v
+        }
+        return null
+    }
+
+    val devRaw = cleanKeyValue(listOf("device", "host", "server", "hostname"))
+    val portRaw = cleanKeyValue(listOf("port"))?.let { pStr ->
+        Regex("\\b(\\d{2,5})\\b").find(pStr)?.groupValues?.getOrNull(1)
+    }
+    val userVal = cleanKeyValue(listOf("user", "username", "login"))
+    val passVal = cleanKeyValue(listOf("password", "pass"))
+
+    val finalDevice = when {
+        devRaw != null && (devRaw.contains(",") || devRaw.contains(":")) ->
+            devRaw.replace(":", ",").replace(Regex("[ \t]*,[ \t]*"), ",")
+        devRaw != null && portRaw != null -> "$devRaw,$portRaw"
+        else -> null
+    }
+
+    if (finalDevice == null || userVal == null) return null
+
+    val group = Regex("(?im)^[ \t]*group[ \t]*=[ \t]*([0-9]+)[ \t]*$").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
+    val ver = Regex("(?im)^[ \t]*cccversion[ \t]*=[ \t]*([0-9.]+)[ \t]*$").find(cleanText)?.groupValues?.getOrNull(1) ?: "2.3.0"
+    val hops = Regex("(?im)^[ \t]*cccmaxhops[ \t]*=[ \t]*([0-9]+)[ \t]*$").find(cleanText)?.groupValues?.getOrNull(1) ?: "2"
+    val keepAlive = Regex("(?im)^[ \t]*ccckeepalive[ \t]*=[ \t]*([01])[ \t]*$").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
+
+    return OscamLineData(
+        device = finalDevice,
+        user = userVal,
+        password = passVal,
+        group = group,
+        cccVersion = ver,
+        cccMaxHops = hops,
+        cccKeepAlive = keepAlive
+    )
+}
 
     private fun ensureReaderExists(label: String) {
         val checkUrl = "${AppConfig.OSCAM_BASE_URL}/readerconfig.html?label=$label"
