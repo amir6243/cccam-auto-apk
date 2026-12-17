@@ -1,9 +1,10 @@
-name: Build APK
+name: Build CCcam Auto APK
 
 on:
-  push:
-    branches: [ "main" ]
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 jobs:
   build:
@@ -16,53 +17,26 @@ jobs:
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          java-version: "17"
+          distribution: "temurin"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Run setup_project.sh if present
+      - name: Run setup script
         run: |
-          SETUP_PATH=""
-          if [ -f "setup_project.sh" ]; then
-            SETUP_PATH="setup_project.sh"
-          elif [ -f ".github/workflows/setup_project.sh" ]; then
-            SETUP_PATH=".github/workflows/setup_project.sh"
-          fi
-          if [ -n "$SETUP_PATH" ]; then
-            sed -i 's/\r$//' "$SETUP_PATH"
-            chmod +x "$SETUP_PATH"
-            "$SETUP_PATH"
-          fi
+          chmod +x .github/workflows/setup_project.sh
+          ./.github/workflows/setup_project.sh
 
-      - name: Run app_sources.sh if present
+      - name: Apply custom app icon
         run: |
-          APP_SRC_PATH=""
-          if [ -f "app_sources.sh" ]; then
-            APP_SRC_PATH="app_sources.sh"
-          elif [ -f ".github/workflows/app_sources.sh" ]; then
-            APP_SRC_PATH=".github/workflows/app_sources.sh"
-          else
-            APP_SRC_PATH=$(find . -maxdepth 4 -type f -iname "*app*source*.sh" | head -n 1)
-          fi
-          if [ -n "$APP_SRC_PATH" ]; then
-            echo "Running $APP_SRC_PATH"
-            sed -i 's/\r$//' "$APP_SRC_PATH"
-            chmod +x "$APP_SRC_PATH"
-            "$APP_SRC_PATH"
-          fi
-
-      - name: Configure fixed debug signing key
-        run: |
-          KEYSTORE_PATH="$PWD/app/debug-fixed.keystore"
-          if [ ! -f "$KEYSTORE_PATH" ]; then
-            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -alias cc_auto_key -keyalg RSA -keysize 2048 -validity 10000 -storepass android123 -keypass android123 -dname "CN=CCcamAuto, OU=Dev, O=Local, L=Tehran, S=Tehran, C=IR"
-          fi
-          if [ -f "app/build.gradle.kts" ]; then
-            printf '\nandroid {\n    signingConfigs {\n        create("fixedDebug") {\n            storeFile = file("debug-fixed.keystore")\n            storePassword = "android123"\n            keyAlias = "cc_auto_key"\n            keyPassword = "android123"\n        }\n    }\n    buildTypes {\n        getByName("debug") {\n            signingConfig = signingConfigs.getByName("fixedDebug")\n        }\n    }\n}\n' >> app/build.gradle.kts
-          elif [ -f "app/build.gradle" ]; then
-            printf '\nandroid {\n    signingConfigs {\n        fixedDebug {\n            storeFile file("debug-fixed.keystore")\n            storePassword "android123"\n            keyAlias "cc_auto_key"\n            keyPassword "android123"\n        }\n    }\n    buildTypes {\n        debug {\n            signingConfig signingConfigs.fixedDebug\n        }\n    }\n}\n' >> app/build.gradle
+          if [ -f "ic_launcher.png" ]; then
+            for d in app/src/main/res/mipmap-*; do
+              if [ -d "$d" ]; then
+                cp -f ic_launcher.png "$d/ic_launcher.png"
+                cp -f ic_launcher.png "$d/ic_launcher_round.png" 2>/dev/null || true
+              fi
+            done
           fi
 
       - name: Build Debug APK
@@ -74,7 +48,7 @@ jobs:
             GRADLE_W=$(find . -maxdepth 3 -name "gradlew" | head -n 1)
             if [ -n "$GRADLE_W" ]; then
               chmod +x "$GRADLE_W"
-           for   "$GRADLE_W" assembleDebug
+              "$GRADLE_W" assembleDebug
             else
               gradle assembleDebug
             fi
@@ -84,13 +58,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: CCcam-Auto-APK
-          path: app/build/outputs/apk/debug/app-debug.apk - name: Apply custom app icon
-    run: |
-      if [ -f "ic_launcher.png" ]; then
-        for d in app/src/main/res/mipmap-*; do
-          if [ -d "$d" ]; then
-            cp -f ic_launcher.png "$d/ic_launcher.png"
-            cp -f ic_launcher.png "$d/ic_launcher_round.png" 2>/dev/null || true
-          fi
-        done
-      fi
+          path: app/build/outputs/apk/debug/app-debug.apk
