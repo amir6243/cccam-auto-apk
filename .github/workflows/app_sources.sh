@@ -96,14 +96,17 @@ import kotlin.coroutines.resume
 
 object AppConfig {
     const val OSCAM_BASE_URL = "http://192.168.137.4:8888"
+    const val IPTV_URL = "https://cccamiptv.tv/cccamfree-24h/"
+    const val IPTV_LABEL = "CCcamIPTV.tv_free"
     const val GALAXY_URL = "https://cccamgalaxy.com/cccam-free/#generator"
-    const val GALAXY_LABEL = "cccamgalaxy"
+    const val GALAXY_LABEL = "CCcamGalaxy_free"
     const val NET_URL = "https://cccam.net/freecccam"
     const val NET_LABEL = "cccamnet"
-    const val IPTV_URL = "https://cccamiptv.tv/cccamfree-24h/"
-    const val IPTV_LABEL = "cccamiptv"
+    const val HUB_URL = "https://cccamhub.com/cccamfree/"
+    const val HUB_LABEL = "cccamhub_free"
+    const val PREMIUM_URL = "https://cccam-premium.pro/free-cccam/"
+    const val PREMIUM_LABEL = "cccampremium"
 }
-
 
 data class ServerSource(
     val id: String,
@@ -154,11 +157,33 @@ class CccamAndOscamService(private val context: Context) {
             .build()
     }
 
-    fun getServers(): List<ServerSource> = listOf(
-        ServerSource("galaxy", AppConfig.GALAXY_LABEL, AppConfig.GALAXY_URL),
-        ServerSource("net", AppConfig.NET_LABEL, AppConfig.NET_URL),
-        ServerSource("iptv", AppConfig.IPTV_LABEL, AppConfig.IPTV_URL)
-    )
+    fun getServers(): List<ServerSource> {
+        val raw = prefs.getString("servers_json", "").orEmpty()
+        if (raw.isNotBlank()) {
+            val parsed = runCatching {
+                val arr = JSONArray(raw)
+                val out = mutableListOf<ServerSource>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").trim()
+                    val lbl = o.optString("label").trim()
+                    val u = o.optString("url").trim()
+                    if (id.isNotBlank() && lbl.isNotBlank() && u.startsWith("http")) {
+                        out.add(ServerSource(id, lbl, u))
+                    }
+                }
+                out
+            }.getOrDefault(emptyList())
+            if (parsed.size >= 5) return parsed
+        }
+        return listOf(
+            ServerSource("iptv", AppConfig.IPTV_LABEL, AppConfig.IPTV_URL),
+            ServerSource("galaxy", AppConfig.GALAXY_LABEL, AppConfig.GALAXY_URL),
+            ServerSource("net", AppConfig.NET_LABEL, AppConfig.NET_URL),
+            ServerSource("hub", AppConfig.HUB_LABEL, AppConfig.HUB_URL),
+            ServerSource("premium", AppConfig.PREMIUM_LABEL, AppConfig.PREMIUM_URL)
+        )
+    }
 
     fun saveServers(servers: List<ServerSource>) {
         val arr = JSONArray()
@@ -586,16 +611,31 @@ class CccamAndOscamService(private val context: Context) {
                     }
                 }
 
+                val clickOscamTabJs = """
+                    (function() {
+                        const els = Array.from(document.querySelectorAll('button, a, [role="tab"], [role="button"], label, span, div'));
+                        const tab = els.find(el => {
+                            const t = (el.innerText || el.textContent || '').trim().toLowerCase().replace(/\s+/g, ' ');
+                            if (!t || t.length > 35) return false;
+                            return t === 'oscam reader' || t === 'oscam format' || t === 'oscam' || t.includes('oscam reader');
+                        });
+                        if (!tab) return 'NO_OSCAM_TAB';
+                        const clickable = tab.closest('button, a, [role="tab"], [role="button"], label') || tab;
+                        try { clickable.scrollIntoView({behavior: 'instant', block: 'center'}); } catch (e) {}
+                        const r = clickable.getBoundingClientRect();
+                        const cx = Math.max(1, r.left + (r.width > 0 ? r.width / 2 : 10));
+                        const cy = Math.max(1, r.top + (r.height > 0 ? r.height / 2 : 10));
+                        ['pointerdown', 'mousedown', 'mouseup', 'click'].forEach(n => {
+                            try { clickable.dispatchEvent(new MouseEvent(n, {bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy})); } catch (e) {}
+                        });
+                        try { clickable.click(); } catch (e) {}
+                        if (clickable !== tab) { try { tab.click(); } catch (e) {} }
+                        return 'OSCAM_TAB_CLICKED';
+                    })();
+                """.trimIndent()
+
                 val dumpJs = """
                     (function() {
-                        const tabs = Array.from(document.querySelectorAll('button, a, [role="tab"], [role="button"], span, div'));
-                        const oscamTab = tabs.find(el => {
-                            const t = (el.innerText || el.textContent || '').trim().toLowerCase();
-                            return t === 'oscam reader' || t.includes('oscam reader');
-                        });
-                        if (oscamTab) {
-                            try { oscamTab.click(); } catch (e) {}
-                        }
                         const vals = Array.from(document.querySelectorAll('input, textarea, pre, code, [contenteditable]'))
                             .map(el => (el.value || el.innerText || el.textContent || '').trim())
                             .filter(v => v.length > 0 && !v.toUpperCase().includes('VISA'));
@@ -604,38 +644,52 @@ class CccamAndOscamService(private val context: Context) {
                     })();
                 """.trimIndent()
 
-                val clickJs = """
+                val clickGenJs = """
                     (function() {
-                        const gen = document.getElementById('generator');
-                        if (gen) gen.scrollIntoView({behavior: 'instant', block: 'center'});
-                        const els = Array.from((gen || document).querySelectorAll('button, a, input[type="submit"], input[type="button"], [role="button"], span, div'));
-                        const matchers = ['get my free c-line', 'generate free cline', 'show my active cccam line', 'generate'];
+                        const gen = document.getElementById('generator') || document.querySelector('main, form, section, .container') || document.body;
+                        if (gen) { try { gen.scrollIntoView({behavior: 'instant', block: 'center'}); } catch (e) {} }
+                        const candidates = Array.from(document.querySelectorAll('button, a, input[type="submit"], input[type="button"], [role="button"], .btn, .button, span, div'));
+                        const matchers = ['get my free c-line', 'generate free cline now', 'show my active cccam line', 'generate free cline', 'generate'];
                         let target = null;
                         for (const m of matchers) {
-                            target = els.find(el => {
-                                const txt = (el.innerText || el.value || el.textContent || '').trim().toLowerCase();
-                                return txt.length > 0 && txt.length < 60 && txt.includes(m);
+                            target = candidates.find(el => {
+                                const txt = (el.innerText || el.value || el.textContent || '').trim().toLowerCase().replace(/\s+/g, ' ');
+                                if (!txt || txt.length > 70) return false;
+                                if (!txt.includes(m)) return false;
+                                const rect = el.getBoundingClientRect();
+                                const style = window.getComputedStyle(el);
+                                return style.display !== 'none' && style.visibility !== 'hidden' && (rect.width > 0 || rect.height > 0 || el.tagName === 'A' || el.tagName === 'BUTTON');
                             });
                             if (target) break;
                         }
-                        if (!target) return 'NOT_FOUND';
-                        target.scrollIntoView({behavior: 'instant', block: 'center'});
-                        const r = target.getBoundingClientRect();
+                        if (!target) {
+                            window.scrollBy(0, Math.round(window.innerHeight * 0.45));
+                            return 'NOT_FOUND';
+                        }
+                        const clickable = target.closest('a, button, input[type="submit"], input[type="button"], [role="button"], form') || target;
+                        try { clickable.scrollIntoView({behavior: 'instant', block: 'center'}); } catch (e) {}
+                        const r = clickable.getBoundingClientRect();
+                        const cx = Math.max(1, r.left + (r.width > 0 ? r.width / 2 : 10));
+                        const cy = Math.max(1, r.top + (r.height > 0 ? r.height / 2 : 10));
                         ['pointerdown', 'mousedown', 'mouseup', 'click'].forEach(n => {
-                            target.dispatchEvent(new MouseEvent(n, {bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2}));
+                            try { clickable.dispatchEvent(new MouseEvent(n, {bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy})); } catch (e) {}
                         });
-                        try { target.click(); } catch (e) {}
-                        return 'CLICKED:' + ((target.innerText || target.value || target.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 35));
+                        try { clickable.click(); } catch (e) {}
+                        if (clickable !== target) { try { target.click(); } catch (e) {} }
+                        return 'CLICKED:' + ((clickable.innerText || clickable.value || clickable.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 35));
                     })();
                 """.trimIndent()
 
                 fun pollText(attempt: Int) {
                     if (finished) return
-                    if (attempt == 2 || attempt == 5 || attempt == 8) {
-                        webView.evaluateJavascript(clickJs) { r ->
+                    if (attempt in listOf(1, 2, 4, 7, 10)) {
+                        webView.evaluateJavascript(clickGenJs) { r ->
                             val st = r?.removeSurrounding("\"")
                             if (!st.isNullOrBlank() && st != "NOT_FOUND") clickStatus = st
                         }
+                    }
+                    if (attempt in listOf(2, 3, 5, 8, 11, 14)) {
+                        webView.evaluateJavascript(clickOscamTabJs) { _ -> }
                     }
                     webView.evaluateJavascript(dumpJs) { raw ->
                         if (finished) return@evaluateJavascript
@@ -652,15 +706,18 @@ class CccamAndOscamService(private val context: Context) {
                             lastSample = if (idx >= 0) {
                                 lines.subList(idx, minOf(lines.size, idx + 8)).joinToString(" | ").take(280)
                             } else {
-                                lines.filter { !it.contains("VISA", true) && !it.contains("PAYPAL", true) }
-                                    .takeLast(6).joinToString(" | ").take(280)
+                                lines.filter {
+                                    !it.contains("VISA", true) && !it.contains("PAYPAL", true) &&
+                                        !it.contains("RECOMMENDED", true) && !it.contains("PREMIUM", true) &&
+                                        !it.contains("renewal", true) && !it.contains("$")
+                                }.takeLast(6).joinToString(" | ").take(280)
                             }
                         }
                         val parsed = parseOscamData(clean)
                         if (parsed != null && (parsed.user != null || parsed.device != null)) {
                             finishOnce(ScrapeOutcome(parsed, "OK"))
-                        } else if (attempt < 15) {
-                            onLog("در انتظار دریافت اطلاعات... ($attempt/15)")
+                        } else if (attempt < 20) {
+                            onLog("در انتظار دریافت اطلاعات... ($attempt/20)")
                             handler.postDelayed({ pollText(attempt + 1) }, 1600)
                         } else {
                             finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample"))
@@ -681,16 +738,21 @@ class CccamAndOscamService(private val context: Context) {
                     override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                         handler.postDelayed({
                             if (!finished) {
-                                view?.evaluateJavascript(clickJs) { r ->
+                                view?.evaluateJavascript(clickGenJs) { r ->
                                     clickStatus = r?.removeSurrounding("\"") ?: "null"
                                 }
                             }
                         }, 1000)
-                        handler.postDelayed({ pollText(1) }, 1800)
+                        handler.postDelayed({
+                            if (!finished) {
+                                view?.evaluateJavascript(clickOscamTabJs) { _ -> }
+                            }
+                        }, 2200)
+                        handler.postDelayed({ pollText(1) }, 2600)
                     }
                 }
 
-                handler.postDelayed({ finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample")) }, 32_000)
+                handler.postDelayed({ finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample")) }, 36_000)
                 webView.loadUrl(url)
             }
         }
@@ -698,14 +760,27 @@ class CccamAndOscamService(private val context: Context) {
     private fun parseOscamData(text: String): OscamLineData? {
     val cleanText = text.replace("\r", "\n")
 
+    fun isJunkValue(v: String): Boolean {
+        val low = v.lowercase().trim()
+        if (low.isBlank()) return true
+        val badTokens = listOf(
+            "0.0.0.0", "localhost", "127.0.0.1",
+            "http", "uptime", "review", "visa", "paypal", "mastercard",
+            "generator", "recommended", "premium", "usd", "eur", "price",
+            "renewal", "support", "instant activation", "test line"
+        )
+        if (badTokens.any { low.contains(it) } || v.contains("$")) return true
+        return false
+    }
+
     val cLineRe = Regex("(?im)(?:^|\\s)C:\\s+([A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+)\\s+(\\d{2,5})\\s+([A-Za-z0-9._-]+)(?:\\s+([A-Za-z0-9._-]+))?")
     val cMatch = cLineRe.find(cleanText)
     if (cMatch != null) {
         val host = cMatch.groupValues[1].trim()
         val port = cMatch.groupValues[2].trim()
         val cUser = cMatch.groupValues[3].trim()
-        val cPass = cMatch.groupValues.getOrNull(4)?.trim()?.takeIf { it.isNotBlank() }
-        if (!host.equals("localhost", true) && cUser.length >= 2) {
+        val cPass = cMatch.groupValues.getOrNull(4)?.trim()?.takeIf { it.isNotBlank() && !isJunkValue(it) }
+        if (!isJunkValue(host) && !isJunkValue(cUser) && cUser.length >= 2) {
             return OscamLineData(
                 device = "$host,$port",
                 user = cUser,
@@ -720,20 +795,11 @@ class CccamAndOscamService(private val context: Context) {
         for (m in re.findAll(cleanText)) {
             val raw1 = m.groupValues.getOrNull(1)?.trim().orEmpty()
             var v = raw1.trim('"', '\'')
-            if (v.isBlank()) continue
-            val low = v.lowercase()
-            if (
-                low.startsWith("http") ||
-                low.contains("uptime") ||
-                low.contains("review") ||
-                low.contains("visa") ||
-                low.contains("paypal") ||
-                low.contains("generator")
-            ) continue
+            if (v.isBlank() || isJunkValue(v)) continue
             if (!allowSpaces) {
                 v = v.split(Regex("[ \t]+")).firstOrNull().orEmpty()
             }
-            if (v.isNotBlank()) return v
+            if (v.isNotBlank() && !isJunkValue(v)) return v
         }
         return null
     }
@@ -752,7 +818,9 @@ class CccamAndOscamService(private val context: Context) {
         else -> null
     }
 
-    if (finalDevice == null || userVal == null) return null
+    if (finalDevice == null || isJunkValue(finalDevice) || userVal == null || isJunkValue(userVal)) {
+        return null
+    }
 
     val group = Regex("(?im)^[ \t]*group[ \t]*=[ \t]*([0-9]+)[ \t]*$").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
     val ver = Regex("(?im)^[ \t]*cccversion[ \t]*=[ \t]*([0-9.]+)[ \t]*$").find(cleanText)?.groupValues?.getOrNull(1) ?: "2.3.0"
