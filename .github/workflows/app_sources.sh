@@ -5744,3 +5744,338 @@ class MainActivity : ComponentActivity() {
     }
 }
 EOF                   
+cat << 'EOF' > app/src/main/java/com/example/cccamautoupdater/MainActivity.kt
+package com.example.cccamautoupdater
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                var isRunning by remember { mutableStateOf(false) }
+                var statusText by remember { mutableStateOf("آماده به کار") }
+                var pluginStatusText by remember { mutableStateOf("وضعیت بررسی نشده است") }
+                var hasPending by remember { mutableStateOf(false) }
+                var cachedText by remember { mutableStateOf("") }
+                var galaxyCode by remember { mutableStateOf<String?>(null) }
+                var hubCode by remember { mutableStateOf<String?>(null) }
+                var copiedMessage by remember { mutableStateOf<String?>(null) }
+                var newSiteUrl by remember { mutableStateOf("") }
+                var newSiteLabel by remember { mutableStateOf("") }
+                var removeQuery by remember { mutableStateOf("") }
+
+                val scope = rememberCoroutineScope()
+                val service = remember { CccamAndOscamService(applicationContext) }
+                val scrollState = rememberScrollState()
+
+                fun copyText(label: String, value: String) {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+                    copiedMessage = "کد $value کپی شد"
+                }
+
+                fun refreshState() {
+                    hasPending = service.hasPendingOrCached()
+                    cachedText = if (hasPending) service.cachedSummary() else ""
+                    galaxyCode = service.getGalaxyUserForCopy()
+                    hubCode = service.getHubUserForCopy()
+                }
+
+                fun refreshPluginStatus() {
+                    scope.launch {
+                        val res = try {
+                            service.fetchPluginStatus { statusText = it }
+                        } catch (e: Throwable) {
+                            Result.failure(e)
+                        }
+                        pluginStatusText = res.fold(
+                            onSuccess = { it },
+                            onFailure = { "خطای وضعیت: ${it.message}" }
+                        )
+                    }
+                }
+
+                LaunchedEffect(Unit) {
+                    refreshState()
+                    refreshPluginStatus()
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.Top,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_cccam_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(72.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("آپدیت خودکار CCcam", style = MaterialTheme.typography.headlineSmall)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("ریسیور: ${AppConfig.OSCAM_BASE_URL}", style = MaterialTheme.typography.bodyMedium)
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("استاتوس ریدرها / پلاگین", style = MaterialTheme.typography.titleSmall)
+                                OutlinedButton(
+                                    onClick = { if (!isRunning) refreshPluginStatus() },
+                                    enabled = !isRunning
+                                ) {
+                                    Text("بروزرسانی وضعیت")
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(pluginStatusText, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    if (hasPending) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("پیشرفت نیمه‌تمام: $cachedText", style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Button(
+                        onClick = {
+                            if (!isRunning) {
+                                isRunning = true
+                                copiedMessage = null
+                                statusText = "در حال اجرا..."
+                                scope.launch {
+                                    val res = try {
+                                        service.runFullUpdate { statusText = it }
+                                    } catch (e: Throwable) {
+                                        Result.failure(e)
+                                    }
+                                    statusText = res.fold(onSuccess = { it }, onFailure = { "خطا: ${it.message}" })
+                                    refreshState()
+                                    refreshPluginStatus()
+                                    isRunning = false
+                                }
+                            }
+                        },
+                        enabled = !isRunning,
+                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                    ) {
+                        Text(if (isRunning) "در حال انجام..." else "استارت (آپدیت کامل)")
+                    }
+
+                    if (hasPending) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = {
+                                if (!isRunning) {
+                                    isRunning = true
+                                    copiedMessage = null
+                                    statusText = "در حال ادامه از مرحله قبل..."
+                                    scope.launch {
+                                        val res = try {
+                                            service.continueUpdate { statusText = it }
+                                        } catch (e: Throwable) {
+                                            Result.failure(e)
+                                        }
+                                        statusText = res.fold(onSuccess = { it }, onFailure = { "خطا: ${it.message}" })
+                                        refreshState()
+                                        refreshPluginStatus()
+                                        isRunning = false
+                                    }
+                                }
+                            },
+                            enabled = !isRunning,
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Text("ادامه از مرحله قبل (پس از تغییر نت)")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (!isRunning) {
+                                isRunning = true
+                                copiedMessage = null
+                                statusText = "در حال پاک کردن یوزرها..."
+                                scope.launch {
+                                    val res = try {
+                                        service.clearOscamUsers { statusText = it }
+                                    } catch (e: Throwable) {
+                                        Result.failure(e)
+                                    }
+                                    statusText = res.fold(onSuccess = { it }, onFailure = { "خطا: ${it.message}" })
+                                    refreshState()
+                                    refreshPluginStatus()
+                                    isRunning = false
+                                }
+                            }
+                        },
+                        enabled = !isRunning,
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("پاک کردن یوزرها")
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text("افزودن سایت جدید و ساخت ریدر", style = MaterialTheme.typography.titleSmall)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = newSiteUrl,
+                                onValueChange = { newSiteUrl = it },
+                                label = { Text("آدرس سایت جدید (https://...)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = newSiteLabel,
+                                onValueChange = { newSiteLabel = it },
+                                label = { Text("نام لیبل ریدر (اختیاری)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    if (!isRunning) {
+                                        isRunning = true
+                                        statusText = "در حال افزودن سایت و ساخت ریدر..."
+                                        scope.launch {
+                                            val res = try {
+                                                service.addServerAndReader(newSiteUrl, newSiteLabel) { statusText = it }
+                                            } catch (e: Throwable) {
+                                                Result.failure(e)
+                                            }
+                                            statusText = res.fold(onSuccess = { it }, onFailure = { "خطا: ${it.message}" })
+                                            if (res.isSuccess) {
+                                                newSiteUrl = ""
+                                                newSiteLabel = ""
+                                            }
+                                            refreshState()
+                                            refreshPluginStatus()
+                                            isRunning = false
+                                        }
+                                    }
+                                },
+                                enabled = !isRunning,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("دریافت، ساخت ریدر و افزودن")
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text("حذف سایت از کارافتاده و ریدر آن", style = MaterialTheme.typography.titleSmall)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = removeQuery,
+                                onValueChange = { removeQuery = it },
+                                label = { Text("آدرس یا نام سایت برای حذف") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isRunning) {
+                                        isRunning = true
+                                        statusText = "در حال حذف سایت و ریدر..."
+                                        scope.launch {
+                                            val res = try {
+                                                service.removeServerAndReader(removeQuery) { statusText = it }
+                                            } catch (e: Throwable) {
+                                                Result.failure(e)
+                                            }
+                                            statusText = res.fold(onSuccess = { it }, onFailure = { "خطا: ${it.message}" })
+                                            if (res.isSuccess) removeQuery = ""
+                                            refreshState()
+                                            refreshPluginStatus()
+                                            isRunning = false
+                                        }
+                                    }
+                                },
+                                enabled = !isRunning,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("حذف کامل سایت و ریدر")
+                            }
+                        }
+                    }
+
+                    if (galaxyCode != null || hubCode != null) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        SelectionContainer {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                galaxyCode?.let { g ->
+                                    Text("کد Galaxy: $g", style = MaterialTheme.typography.bodyLarge)
+                                }
+                                hubCode?.let { h ->
+                                    Text("کد Hub: $h", style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            galaxyCode?.let { g ->
+                                OutlinedButton(onClick = { copyText("galaxy_user", g) }) {
+                                    Text("کپی Galaxy")
+                                }
+                            }
+                            hubCode?.let { h ->
+                                OutlinedButton(onClick = { copyText("hub_user", h) }) {
+                                    Text("کپی Hub")
+                                }
+                            }
+                        }
+                        copiedMessage?.let { msg ->
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(msg, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    if (isRunning) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    Text(statusText, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+}
+EOF
