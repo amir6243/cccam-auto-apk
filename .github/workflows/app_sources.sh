@@ -1000,8 +1000,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -1019,7 +1017,7 @@ class MainActivity : ComponentActivity() {
                 var statusError by remember { mutableStateOf<String?>(null) }
                 var hasPending by remember { mutableStateOf(false) }
                 var cachedText by remember { mutableStateOf("صف خالی است") }
-                var knownUsers by remember { mutableStateOf>(emptyMap()) }
+                var knownUsers by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
                 var copiedMessage by remember { mutableStateOf<String?>(null) }
                 var newSiteUrl by remember { mutableStateOf("") }
                 var newSiteLabel by remember { mutableStateOf("") }
