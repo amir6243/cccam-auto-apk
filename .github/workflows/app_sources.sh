@@ -746,7 +746,7 @@ class CccamAndOscamService(private val context: Context) {
         }
 
     private fun parseOscamData(text: String): OscamLineData? {
-        val cleanText = text.replace(\r, \n)
+        val cleanText = text.replace("\r", "\n")
         val cLine = Regex("""(?i)\\bC:\\s+([A-Za-z0-9.-]+)\\s+(\\d{2,5})\\s+([A-Za-z0-9._-]+)(?:\\s+([A-Za-z0-9._-]+))?""").find(cleanText)
         if (cLine != null) {
             val host = cLine.groupValues[1].trim()
