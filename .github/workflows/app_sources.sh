@@ -98,15 +98,12 @@ object AppConfig {
     const val OSCAM_BASE_URL = "http://192.168.137.4:8888"
     const val GALAXY_URL = "https://cccamgalaxy.com/cccam-free/#generator"
     const val GALAXY_LABEL = "cccamgalaxy"
-    const val HUB_URL = "https://cccamhub.com/cccamfree/#generator"
-    const val HUB_LABEL = "cccamhub_free"
-    const val IPTV_URL = "https://cccamiptv.tv/cccamfree-24h/"
-    const val IPTV_LABEL = "cccamiptv"
     const val NET_URL = "https://cccam.net/freecccam"
     const val NET_LABEL = "cccamnet"
-    const val PREMIUM_URL = "https://cccam-premium.pro/free-cccam/"
-    const val PREMIUM_LABEL = "cccampremium"
+    const val IPTV_URL = "https://cccamiptv.tv/cccamfree-24h/"
+    const val IPTV_LABEL = "cccamiptv"
 }
+
 
 data class ServerSource(
     val id: String,
@@ -156,136 +153,11 @@ class CccamAndOscamService(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("cccam_cache", Context.MODE_PRIVATE)
 
-    fun getServers(): List<ServerSource> {
-        val raw = prefs.getString("servers_json", null)
-        if (!raw.isNullOrBlank()) {
-            runCatching {
-                val arr = JSONArray(raw)
-                val list = mutableListOf<ServerSource>()
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val id = obj.optString("id")
-                    val label = obj.optString("label")
-                    val url = obj.optString("url")
-                    if (id.isNotBlank() && label.isNotBlank() && url.isNotBlank()) {
-                        list.add(ServerSource(id, label, url))
-                    }
-                }
-                if (list.isNotEmpty()) return list
-            }
-        }
-        val defaults = defaultServers()
-        saveServers(defaults)
-        return defaults
-    }
-
-    private fun defaultServers(): List<ServerSource> = listOf(
+    fun getServers(): List<ServerSource> = listOf(
         ServerSource("galaxy", AppConfig.GALAXY_LABEL, AppConfig.GALAXY_URL),
-        ServerSource("hub", AppConfig.HUB_LABEL, AppConfig.HUB_URL),
-        ServerSource("iptv", AppConfig.IPTV_LABEL, AppConfig.IPTV_URL),
         ServerSource("net", AppConfig.NET_LABEL, AppConfig.NET_URL),
-        ServerSource("premium", AppConfig.PREMIUM_LABEL, AppConfig.PREMIUM_URL)
+        ServerSource("iptv", AppConfig.IPTV_LABEL, AppConfig.IPTV_URL)
     )
-
-    private fun saveServers(list: List<ServerSource>) {
-        val arr = JSONArray()
-        list.forEach { s ->
-            arr.put(JSONObject().apply {
-                put("id", s.id)
-                put("label", s.label)
-                put("url", s.url)
-            })
-        }
-        prefs.edit().putString("servers_json", arr.toString()).apply()
-    }
-
-    private fun getScrapedMap(): JSONObject {
-        val raw = prefs.getString("scraped_map_json", null) ?: return JSONObject()
-        return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
-    }
-
-    private fun saveScrapedData(serverId: String, data: OscamLineData) {
-        val map = getScrapedMap()
-        map.put(serverId, JSONObject().apply {
-            put("device", data.device ?: JSONObject.NULL)
-            put("user", data.user ?: JSONObject.NULL)
-            put("password", data.password ?: JSONObject.NULL)
-            put("group", data.group)
-            put("cccVersion", data.cccVersion)
-            put("cccMaxHops", data.cccMaxHops)
-            put("cccKeepAlive", data.cccKeepAlive)
-        })
-        prefs.edit().putString("scraped_map_json", map.toString()).apply()
-    }
-
-    private fun getScrapedData(serverId: String): OscamLineData? {
-        val map = getScrapedMap()
-        val obj = map.optJSONObject(serverId) ?: return null
-        val device = obj.optString("device", "").takeIf { it.isNotBlank() && it != "null" }
-        val user = obj.optString("user", "").takeIf { it.isNotBlank() && it != "null" }
-        val password = obj.optString("password", "").takeIf { it.isNotBlank() && it != "null" }
-        if (device == null && user == null && password == null) return null
-        return OscamLineData(
-            device = device,
-            user = user,
-            password = password,
-            group = obj.optString("group", "1").ifBlank { "1" },
-            cccVersion = obj.optString("cccVersion", "2.3.0").ifBlank { "2.3.0" },
-            cccMaxHops = obj.optString("cccMaxHops", "2").ifBlank { "2" },
-            cccKeepAlive = obj.optString("cccKeepAlive", "1").ifBlank { "1" }
-        )
-    }
-
-    private fun saveLastUser(label: String, user: String?) {
-        if (user.isNullOrBlank()) return
-        val map = runCatching { JSONObject(prefs.getString("last_users_json", "{}") ?: "{}") }
-            .getOrDefault(JSONObject())
-        map.put(label, user.trim())
-        prefs.edit().putString("last_users_json", map.toString()).apply()
-        if (label.equals(AppConfig.GALAXY_LABEL, true)) {
-            prefs.edit().putString("last_galaxy_user", user.trim()).apply()
-        }
-        if (label.equals(AppConfig.HUB_LABEL, true)) {
-            prefs.edit().putString("last_hub_user", user.trim()).apply()
-        }
-    }
-
-    fun getAllKnownUsers(): Map<String, String> {
-        val result = linkedMapOf<String, String>()
-        val lastMap = runCatching { JSONObject(prefs.getString("last_users_json", "{}") ?: "{}") }
-            .getOrDefault(JSONObject())
-        for (srv in getServers()) {
-            val cachedUser = getScrapedData(srv.id)?.user?.takeIf { it.isNotBlank() }
-            val savedUser = lastMap.optString(srv.label, "").takeIf { it.isNotBlank() }
-            val chosen = cachedUser ?: savedUser
-            if (chosen != null) result[srv.label] = chosen
-        }
-        prefs.getString("last_galaxy_user", null)?.takeIf { it.isNotBlank() }?.let {
-            result.putIfAbsent(AppConfig.GALAXY_LABEL, it)
-        }
-        prefs.getString("last_hub_user", null)?.takeIf { it.isNotBlank() }?.let {
-            result.putIfAbsent(AppConfig.HUB_LABEL, it)
-        }
-        return result
-    }
-
-    fun hasPendingOrCached(): Boolean {
-        val servers = getServers()
-        if (servers.isEmpty()) return false
-        return servers.any { getScrapedData(it.id) != null }
-    }
-
-    fun cachedSummary(): String {
-        val servers = getServers()
-        val doneCount = servers.count { getScrapedData(it.id) != null }
-        return "$doneCount از ${servers.size} سرور آماده ارسال"
-    }
-
-    fun getGalaxyUserForCopy(): String? = getScrapedData("galaxy")?.user
-        ?: prefs.getString("last_galaxy_user", null)?.takeIf { it.isNotBlank() }
-
-    fun getHubUserForCopy(): String? = getScrapedData("hub")?.user
-        ?: prefs.getString("last_hub_user", null)?.takeIf { it.isNotBlank() }
 
     suspend fun runFullUpdate(onLog: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
         prefs.edit().remove("scraped_map_json").apply()
@@ -314,7 +186,7 @@ class CccamAndOscamService(private val context: Context) {
                     onLog("${srv.label} دریافت شد (${outcome.data.user ?: outcome.data.device ?: "OK"})")
                 } else {
                     failedList.add("${srv.label}: ${outcome.debugInfo}")
-                    onLog("ناموفق در ${srv.label} — می‌توانید نت را عوض کرده و ادامه دهید")
+                    onLog("ناموفق در ${srv.label} — می‌توانید دوباره یا با دکمه ادامه تلاش کنید")
                 }
             }
 
@@ -538,7 +410,6 @@ class CccamAndOscamService(private val context: Context) {
     suspend fun fetchReadersStatusList(onLog: (String) -> Unit): Result<List<ReaderStatusItem>> =
         withContext(Dispatchers.IO) {
             try {
-                onLog("بررسی وضعیت واقعی ریدرها در OSCam...")
                 val liveStatusMap = linkedMapOf<String, String>()
                 runCatching {
                     val statusHtml = client.newCall(
@@ -746,14 +617,17 @@ class CccamAndOscamService(private val context: Context) {
         }
 
     private fun parseOscamData(text: String): OscamLineData? {
-        val cleanText = text.replace("\r", "\n")
-        val cLine = Regex("""(?i)\\bC:\\s+([A-Za-z0-9.-]+)\\s+(\\d{2,5})\\s+([A-Za-z0-9._-]+)(?:\\s+([A-Za-z0-9._-]+))?""").find(cleanText)
-        if (cLine != null) {
-            val host = cLine.groupValues[1].trim()
-            val port = cLine.groupValues[2].trim()
-            val cUser = cLine.groupValues[3].trim()
-            val cPass = cLine.groupValues.getOrNull(4)?.trim()?.takeIf { it.isNotBlank() }
-            if (host.contains(".") && !host.equals("localhost", true)) {
+        val cleanText = text.replace(\r, \n)
+
+        // 1) Direct C-line format (e.g. C: free.cccam.net 19220 user pass)
+        val cLineRe = Regex("""(?im)(?:^|\\s)C:\\s+([A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+)\\s+(\\d{2,5})\\s+([A-Za-z0-9._-]+)(?:\\s+([A-Za-z0-9._-]+))?""")
+        val cMatch = cLineRe.find(cleanText)
+        if (cMatch != null) {
+            val host = cMatch.groupValues[1].trim()
+            val port = cMatch.groupValues[2].trim()
+            val cUser = cMatch.groupValues[3].trim()
+            val cPass = cMatch.groupValues.getOrNull(4)?.trim()?.takeIf { it.isNotBlank() }
+            if (!host.equals("localhost", true) && cUser.length >= 2) {
                 return OscamLineData(
                     device = "$host,$port",
                     user = cUser,
@@ -762,45 +636,41 @@ class CccamAndOscamService(private val context: Context) {
             }
         }
 
-        fun extractField(keys: List<String>): String? {
-            val joinedKeys = keys.joinToString("|")
-            val re = Regex("(?im)^\\s*(?:" + joinedKeys + ")\\b\\s*[:=\\-]?\\s*([^\\r\\n#;]+)$")
+        // 2) OSCam reader block / key-value lines (device = host,port / user = ... / password = ...)
+        fun cleanKeyValue(keys: List<String>, allowSpacesInVal: Boolean = false): String? {
+            val joined = keys.joinToString("|")
+            val re = Regex("(?im)^[ \t]*(?:" + joined + ")[ \t]*[:=][ \t]*([^\r\n#;]+)$")
             for (m in re.findAll(cleanText)) {
-                val rawVal = m.groupValues.getOrNull(1)?.trim().orEmpty()
-                val low = rawVal.lowercase()
-                if (rawVal.isBlank()) continue
-                if (low.startsWith("http") || low.contains("uptime") || low.contains("visa") || low.contains("paypal")) continue
-                return rawVal
+                var v = m.groupValues.getOrNull(1)?.trim().orEmpty().trim('"', "'")
+                if (v.isBlank()) continue
+                val low = v.lowercase()
+                if (low.startsWith("http") || low.contains("uptime") || low.contains("review") || low.contains("visa") || low.contains("paypal") || low.contains("generator")) continue
+                if (!allowSpacesInVal) {
+                    v = v.split(Regex("[ \t]+")).firstOrNull().orEmpty()
+                }
+                if (v.isNotBlank()) return v
             }
             return null
         }
 
-        var hostVal = extractField(listOf("host", "server", "hostname", "cccam\\s*server", "c-line\\s*host"))
-        val portVal = extractField(listOf("port", "cccam\\s*port"))?.let {
-            Regex("""\\b(\\d{2,5})\\b""").find(it)?.groupValues?.getOrNull(1)
-        }
-        val userVal = extractField(listOf("user", "username", "login"))
-        val passVal = extractField(listOf("password", "pass"))
-
-        if (hostVal == null) {
-            val devRaw = extractField(listOf("device"))
-            if (devRaw != null && !devRaw.contains("uptime", true)) {
-                hostVal = devRaw
-            }
-        }
+        var devRaw = cleanKeyValue(listOf("device", "host", "server", "hostname"))
+        val portRaw = cleanKeyValue(listOf("port"))?.let { Regex(f"{dbs}b({dbs}d{{2,5}}){dbs}b").find(it)?.groupValues?.getOrNull(1) }
+        val userVal = cleanKeyValue(listOf("user", "username", "login"))
+        val passVal = cleanKeyValue(listOf("password", "pass"))
 
         val finalDevice = when {
-            hostVal != null && (hostVal.contains(",") || hostVal.contains(":")) -> hostVal.replace(":", ",").replace(Regex("\\s*,\\s*"), ",")
-            hostVal != null && portVal != null -> "$hostVal,$portVal"
+            devRaw != null && (devRaw.contains(",") || devRaw.contains(":")) ->
+                devRaw.replace(":", ",").replace(Regex("[ \t]*,[ \t]*"), ",")
+            devRaw != null && portRaw != null -> "$devRaw,$portRaw"
             else -> null
         }
 
-        if (finalDevice == null && userVal == null && passVal == null) return null
+        if (finalDevice == null || userVal == null) return null
 
-        val group = Regex("""(?im)^\\s*group\\s*=\\s*([0-9]+)\\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
-        val ver = Regex("""(?im)^\\s*cccversion\\s*=\\s*([0-9.]+)\\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2.3.0"
-        val hops = Regex("""(?im)^\\s*cccmaxhops\\s*=\\s*([0-9]+)\\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2"
-        val keepAlive = Regex("""(?im)^\\s*ccckeepalive\\s*=\\s*([01])\\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
+        val group = Regex("""(?im)^[ \t]*group[ \t]*=[ \t]*([0-9]+)[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
+        val ver = Regex("""(?im)^[ \t]*cccversion[ \t]*=[ \t]*([0-9.]+)[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2.3.0"
+        val hops = Regex("""(?im)^[ \t]*cccmaxhops[ \t]*=[ \t]*([0-9]+)[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2"
+        val keepAlive = Regex("""(?im)^[ \t]*ccckeepalive[ \t]*=[ \t]*([01])[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
 
         return OscamLineData(
             device = finalDevice,
@@ -1216,7 +1086,7 @@ class MainActivity : ComponentActivity() {
                         enabled = !isRunning,
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     ) {
-                        Text("ادامه / اعمال روی ریسیور (پس از تغییر نت)")
+                        Text("ادامه / اعمال روی ریسیور")
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
