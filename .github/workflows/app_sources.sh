@@ -145,6 +145,15 @@ fun sanitizeReaderLabel(raw: String): String {
 }
 
 class CccamAndOscamService(private val context: Context) {
+    private val prefs by lazy { context.applicationContext.getSharedPreferences("cccam_auto_prefs", Context.MODE_PRIVATE) }
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
     fun getServers(): List<ServerSource> = listOf(
         ServerSource("galaxy", AppConfig.GALAXY_LABEL, AppConfig.GALAXY_URL),
         ServerSource("net", AppConfig.NET_LABEL, AppConfig.NET_URL),
