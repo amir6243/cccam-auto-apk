@@ -145,19 +145,89 @@ fun sanitizeReaderLabel(raw: String): String {
 }
 
 class CccamAndOscamService(private val context: Context) {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .writeTimeout(12, TimeUnit.SECONDS)
-        .build()
-
-    private val prefs = context.getSharedPreferences("cccam_cache", Context.MODE_PRIVATE)
-
     fun getServers(): List<ServerSource> = listOf(
         ServerSource("galaxy", AppConfig.GALAXY_LABEL, AppConfig.GALAXY_URL),
         ServerSource("net", AppConfig.NET_LABEL, AppConfig.NET_URL),
         ServerSource("iptv", AppConfig.IPTV_LABEL, AppConfig.IPTV_URL)
     )
+
+    fun saveServers(servers: List<ServerSource>) {
+        val arr = JSONArray()
+        servers.forEach {
+            arr.put(JSONObject().put("id", it.id).put("label", it.label).put("url", it.url))
+        }
+        prefs.edit().putString("servers_json", arr.toString()).apply()
+    }
+
+    private fun getScrapedMap(): JSONObject {
+        val raw = prefs.getString("scraped_map_json", "{}").orEmpty()
+        return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+    }
+
+    private fun saveScrapedData(serverId: String, data: OscamLineData) {
+        val map = getScrapedMap()
+        val obj = JSONObject()
+            .put("device", data.device ?: JSONObject.NULL)
+            .put("user", data.user ?: JSONObject.NULL)
+            .put("password", data.password ?: JSONObject.NULL)
+            .put("group", data.group)
+            .put("cccVersion", data.cccVersion)
+            .put("cccMaxHops", data.cccMaxHops)
+            .put("cccKeepAlive", data.cccKeepAlive)
+        map.put(serverId, obj)
+        prefs.edit().putString("scraped_map_json", map.toString()).apply()
+    }
+
+    fun getScrapedData(serverId: String): OscamLineData? {
+        val obj = getScrapedMap().optJSONObject(serverId) ?: return null
+        val dev = obj.optString("device", "").takeIf { it.isNotBlank() && it != "null" }
+        val usr = obj.optString("user", "").takeIf { it.isNotBlank() && it != "null" }
+        val pwd = obj.optString("password", "").takeIf { it.isNotBlank() && it != "null" }
+        if (dev == null && usr == null && pwd == null) return null
+        return OscamLineData(
+            device = dev,
+            user = usr,
+            password = pwd,
+            group = obj.optString("group", "1").ifBlank { "1" },
+            cccVersion = obj.optString("cccVersion", "2.3.0").ifBlank { "2.3.0" },
+            cccMaxHops = obj.optString("cccMaxHops", "2").ifBlank { "2" },
+            cccKeepAlive = obj.optString("cccKeepAlive", "1").ifBlank { "1" }
+        )
+    }
+
+    fun hasPendingOrCached(): Boolean {
+        if (getScrapedMap().length() > 0) return true
+        return getServers().any { getScrapedData(it.id) != null }
+    }
+
+    fun cachedSummary(): String {
+        val items = getServers().mapNotNull { srv ->
+            val d = getScrapedData(srv.id) ?: return@mapNotNull null
+            "${srv.label}:${d.user ?: d.device ?: "OK"}"
+        }
+        return if (items.isEmpty()) "empty" else items.joinToString(" | ")
+    }
+
+    private fun saveLastUser(label: String, user: String?) {
+        if (user.isNullOrBlank()) return
+        val raw = prefs.getString("last_users_json", "{}").orEmpty()
+        val obj = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+        obj.put(label, user.trim())
+        prefs.edit().putString("last_users_json", obj.toString()).apply()
+    }
+
+    fun getAllKnownUsers(): Map<String, String> {
+        val out = linkedMapOf<String, String>()
+        val raw = prefs.getString("last_users_json", "{}").orEmpty()
+        val obj = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.optString(k, "").trim()
+            if (k.isNotBlank() && v.isNotBlank()) out[k] = v
+        }
+        return out
+    }
 
     suspend fun runFullUpdate(onLog: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
         prefs.edit().remove("scraped_map_json").apply()
@@ -618,8 +688,6 @@ class CccamAndOscamService(private val context: Context) {
 
     private fun parseOscamData(text: String): OscamLineData? {
         val cleanText = text.replace(\r, \n)
-
-        // 1) Direct C-line format (e.g. C: free.cccam.net 19220 user pass)
         val cLineRe = Regex("""(?im)(?:^|\\s)C:\\s+([A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+)\\s+(\\d{2,5})\\s+([A-Za-z0-9._-]+)(?:\\s+([A-Za-z0-9._-]+))?""")
         val cMatch = cLineRe.find(cleanText)
         if (cMatch != null) {
@@ -628,59 +696,38 @@ class CccamAndOscamService(private val context: Context) {
             val cUser = cMatch.groupValues[3].trim()
             val cPass = cMatch.groupValues.getOrNull(4)?.trim()?.takeIf { it.isNotBlank() }
             if (!host.equals("localhost", true) && cUser.length >= 2) {
-                return OscamLineData(
-                    device = "$host,$port",
-                    user = cUser,
-                    password = cPass
-                )
+                return OscamLineData(device = "$host,$port", user = cUser, password = cPass)
             }
         }
-
-        // 2) OSCam reader block / key-value lines (device = host,port / user = ... / password = ...)
         fun cleanKeyValue(keys: List<String>, allowSpacesInVal: Boolean = false): String? {
             val joined = keys.joinToString("|")
             val re = Regex("(?im)^[ \t]*(?:" + joined + ")[ \t]*[:=][ \t]*([^\r\n#;]+)$")
             for (m in re.findAll(cleanText)) {
-                var v = m.groupValues.getOrNull(1)?.trim().orEmpty().trim('"', "'")
+                val raw1 = m.groupValues.getOrNull(1)?.trim().orEmpty()
+                var v = raw1.trim('"', "'")
                 if (v.isBlank()) continue
                 val low = v.lowercase()
                 if (low.startsWith("http") || low.contains("uptime") || low.contains("review") || low.contains("visa") || low.contains("paypal") || low.contains("generator")) continue
-                if (!allowSpacesInVal) {
-                    v = v.split(Regex("[ \t]+")).firstOrNull().orEmpty()
-                }
+                if (!allowSpacesInVal) v = v.split(Regex("[ \t]+")).firstOrNull().orEmpty()
                 if (v.isNotBlank()) return v
             }
             return null
         }
-
-        var devRaw = cleanKeyValue(listOf("device", "host", "server", "hostname"))
-        val portRaw = cleanKeyValue(listOf("port"))?.let { Regex(f"{dbs}b({dbs}d{{2,5}}){dbs}b").find(it)?.groupValues?.getOrNull(1) }
+        val devRaw = cleanKeyValue(listOf("device", "host", "server", "hostname"))
+        val portRaw = cleanKeyValue(listOf("port"))?.let { pStr -> Regex(f"{dbs}b({dbs}d{{2,5}}){dbs}b").find(pStr)?.groupValues?.getOrNull(1) }
         val userVal = cleanKeyValue(listOf("user", "username", "login"))
         val passVal = cleanKeyValue(listOf("password", "pass"))
-
         val finalDevice = when {
-            devRaw != null && (devRaw.contains(",") || devRaw.contains(":")) ->
-                devRaw.replace(":", ",").replace(Regex("[ \t]*,[ \t]*"), ",")
+            devRaw != null && (devRaw.contains(",") || devRaw.contains(":")) -> devRaw.replace(":", ",").replace(Regex("[ \t]*,[ \t]*"), ",")
             devRaw != null && portRaw != null -> "$devRaw,$portRaw"
             else -> null
         }
-
         if (finalDevice == null || userVal == null) return null
-
         val group = Regex("""(?im)^[ \t]*group[ \t]*=[ \t]*([0-9]+)[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
         val ver = Regex("""(?im)^[ \t]*cccversion[ \t]*=[ \t]*([0-9.]+)[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2.3.0"
         val hops = Regex("""(?im)^[ \t]*cccmaxhops[ \t]*=[ \t]*([0-9]+)[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2"
         val keepAlive = Regex("""(?im)^[ \t]*ccckeepalive[ \t]*=[ \t]*([01])[ \t]*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
-
-        return OscamLineData(
-            device = finalDevice,
-            user = userVal,
-            password = passVal,
-            group = group,
-            cccVersion = ver,
-            cccMaxHops = hops,
-            cccKeepAlive = keepAlive
-        )
+        return OscamLineData(device = finalDevice, user = userVal, password = passVal, group = group, cccVersion = ver, cccMaxHops = hops, cccKeepAlive = keepAlive)
     }
 
     private fun ensureReaderExists(label: String) {
