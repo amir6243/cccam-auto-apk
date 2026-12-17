@@ -386,13 +386,11 @@ class CccamAndOscamService(private val context: Context) {
             val summary = buildString {
                 if (fetchedNow.isNotEmpty()) append("دریافت جدید: ${fetchedNow.joinToString(" | ")}")
                 if (skipped.isNotEmpty()) {
-                    if (isNotEmpty()) append("
-")
+                    if (isNotEmpty()) append("\n")
                     append("دارای کد معتبر (<13h): ${skipped.joinToString(" | ")}")
                 }
                 if (failedList.isNotEmpty()) {
-                    if (isNotEmpty()) append("
-")
+                    if (isNotEmpty()) append("\n")
                     append("باقی‌مانده: ${failedList.size} مورد")
                 }
             }.ifBlank { "عملیات دریافت پایان یافت" }
@@ -446,8 +444,7 @@ class CccamAndOscamService(private val context: Context) {
             val summary = buildString {
                 if (okLabels.isNotEmpty()) append("منتقل شد به ریسیور: ${okLabels.joinToString(" | ")}")
                 if (partialFailures.isNotEmpty() || errLabels.isNotEmpty()) {
-                    if (isNotEmpty()) append("
-")
+                    if (isNotEmpty()) append("\n")
                     append("خطا در انتقال: ${(partialFailures + errLabels).size} مورد")
                 }
             }
