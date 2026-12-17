@@ -193,6 +193,78 @@ class CccamAndOscamService(private val context: Context) {
         prefs.edit().putString("servers_json", arr.toString()).apply()
     }
 
+    private val ttl13HoursMs = 13L * 60L * 60L * 1000L
+    private val cache24HoursMs = 24L * 60L * 60L * 1000L
+
+    private fun nowTimeStr(): String {
+        val sdf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+        return sdf.format(java.util.Date())
+    }
+
+    fun appendTimedLog(msg: String): String {
+        val line = "[${nowTimeStr()}] $msg"
+        val now = System.currentTimeMillis()
+        val raw = prefs.getString("timed_logs_json", "[]").orEmpty()
+        val kept = runCatching {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<JSONObject>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val ts = o.optLong("ts", now)
+                if (now - ts <= cache24HoursMs) list.add(o)
+            }
+            list.add(JSONObject().put("ts", now).put("line", line))
+            val outArr = JSONArray()
+            list.takeLast(600).forEach { outArr.put(it) }
+            prefs.edit().putString("timed_logs_json", outArr.toString()).apply()
+            list.joinToString("\n") { it.optString("line") }
+        }.getOrDefault(line)
+        return kept
+    }
+
+    fun getCachedLogs24h(): String {
+        val now = System.currentTimeMillis()
+        val raw = prefs.getString("timed_logs_json", "[]").orEmpty()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val lines = mutableListOf<String>()
+            val validObjs = JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val ts = o.optLong("ts", now)
+                if (now - ts <= cache24HoursMs) {
+                    validObjs.put(o)
+                    lines.add(o.optString("line"))
+                }
+            }
+            prefs.edit().putString("timed_logs_json", validObjs.toString()).apply()
+            lines.joinToString("\n")
+        }.getOrDefault("")
+    }
+
+    private fun pruneExpiredCache24h(map: JSONObject): JSONObject {
+        val now = System.currentTimeMillis()
+        val keys = map.keys().asSequence().toList()
+        for (k in keys) {
+            val obj = map.optJSONObject(k) ?: continue
+            val ts = obj.optLong("fetchedAt", 0L)
+            if (ts <= 0L || now - ts > cache24HoursMs) {
+                map.remove(k)
+            }
+        }
+        return map
+    }
+
+    private fun isFreshUnder13h(serverId: String): Boolean {
+        val map = pruneExpiredCache24h(getScrapedMap())
+        val obj = map.optJSONObject(serverId) ?: return false
+        val ts = obj.optLong("fetchedAt", 0L)
+        if (ts <= 0L) return false
+        val age = System.currentTimeMillis() - ts
+        if (age > ttl13HoursMs) return false
+        return getScrapedData(serverId) != null
+    }
+
     private fun getScrapedMap(): JSONObject {
         val raw = prefs.getString("scraped_map_json", "{}").orEmpty()
         return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
@@ -208,8 +280,9 @@ class CccamAndOscamService(private val context: Context) {
             .put("cccVersion", data.cccVersion)
             .put("cccMaxHops", data.cccMaxHops)
             .put("cccKeepAlive", data.cccKeepAlive)
+        obj.put("fetchedAt", System.currentTimeMillis())
         map.put(serverId, obj)
-        prefs.edit().putString("scraped_map_json", map.toString()).apply()
+        prefs.edit().putString("scraped_map_json", pruneExpiredCache24h(map).toString()).apply()
     }
 
     fun getScrapedData(serverId: String): OscamLineData? {
@@ -264,37 +337,67 @@ class CccamAndOscamService(private val context: Context) {
     }
 
     suspend fun runFullUpdate(onLog: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
-        prefs.edit().remove("scraped_map_json").apply()
-        continueUpdate(onLog)
+        val logTimed: (String) -> Unit = { m -> onLog(appendTimedLog(m)) }
+        logTimed("شروع عملیات دریافت کدها (قانون ۱۳ ساعت فعال؛ بدون ارسال خودکار به ریسیور)...")
+        runScrapeOnly(logTimed)
     }
 
     suspend fun continueUpdate(onLog: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
-        try {
+        val logTimed: (String) -> Unit = { m -> onLog(appendTimedLog(m)) }
+        logTimed("ادامه دریافت کدها برای موارد باقی‌مانده یا منقضی‌شده...")
+        runScrapeOnly(logTimed)
+    }
+
+    private suspend fun runScrapeOnly(logTimed: (String) -> Unit): Result<String> {
+        return try {
             val servers = getServers()
             if (servers.isEmpty()) {
-                return@withContext Result.failure(IllegalStateException("صف خالی است؛ ابتدا یک سایت اضافه کنید"))
+                return Result.failure(IllegalStateException("صف خالی است؛ ابتدا یک سایت اضافه کنید"))
             }
 
+            pruneExpiredCache24h(getScrapedMap()).let { pruned ->
+                prefs.edit().putString("scraped_map_json", pruned.toString()).apply()
+            }
+
+            val skipped = mutableListOf<String>()
+            val fetchedNow = mutableListOf<String>()
             val failedList = mutableListOf<String>()
+
             for (srv in servers) {
-                val existing = getScrapedData(srv.id)
-                if (existing != null) {
-                    onLog("${srv.label} قبلاً دریافت شده است.")
+                if (isFreshUnder13h(srv.id)) {
+                    skipped.add(srv.label)
+                    logTimed("${srv.label} دارای کد معتبر زیر ۱۳ ساعت است؛ رد شد.")
                     continue
                 }
-                onLog("دریافت اطلاعات OSCam از ${srv.label}...")
-                val outcome = fetchFromSite(srv.url, onLog)
+                logTimed("دریافت کد از ${srv.label}...")
+                val outcome = fetchFromSite(srv.url, logTimed)
                 if (outcome.data != null) {
                     saveScrapedData(srv.id, outcome.data)
                     saveLastUser(srv.label, outcome.data.user)
-                    onLog("${srv.label} دریافت شد (${outcome.data.user ?: outcome.data.device ?: "OK"})")
+                    fetchedNow.add("${srv.label}(${outcome.data.user ?: outcome.data.device ?: "OK"})")
+                    logTimed("${srv.label} دریافت و در کش ذخیره شد.")
                 } else {
                     failedList.add("${srv.label}: ${outcome.debugInfo}")
-                    onLog("ناموفق در ${srv.label} — می‌توانید دوباره یا با دکمه ادامه تلاش کنید")
+                    logTimed("ناموفق در ${srv.label} — می‌توانید با نت دیگر یا دکمه ادامه تلاش کنید.")
                 }
             }
 
-            pushCachedToOscam(onLog, partialFailures = failedList)
+            logTimed("مرحله دریافت متوقف شد. برای ارسال به ریسیور دکمه «انتقال به ریسیور» را بزنید.")
+            val summary = buildString {
+                if (fetchedNow.isNotEmpty()) append("دریافت جدید: ${fetchedNow.joinToString(" | ")}")
+                if (skipped.isNotEmpty()) {
+                    if (isNotEmpty()) append("
+")
+                    append("دارای کد معتبر (<13h): ${skipped.joinToString(" | ")}")
+                }
+                if (failedList.isNotEmpty()) {
+                    if (isNotEmpty()) append("
+")
+                    append("باقی‌مانده: ${failedList.size} مورد")
+                }
+            }.ifBlank { "عملیات دریافت پایان یافت" }
+
+            Result.success(summary)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -304,45 +407,54 @@ class CccamAndOscamService(private val context: Context) {
         onLog: (String) -> Unit,
         partialFailures: List<String> = emptyList()
     ): Result<String> = withContext(Dispatchers.IO) {
+        val logTimed: (String) -> Unit = { m -> onLog(appendTimedLog(m)) }
         try {
             val servers = getServers()
             val okLabels = mutableListOf<String>()
             val errLabels = mutableListOf<String>()
+            var anyCached = false
 
+            logTimed("شروع انتقال کدهای ذخیره‌شده به ریسیور (OSCam)...")
             for (srv in servers) {
                 val data = getScrapedData(srv.id) ?: continue
-                onLog("اعمال تنظیمات در ریدر ${srv.label}...")
+                anyCached = true
+                logTimed("اعمال تنظیمات در ریدر ${srv.label}...")
                 try {
                     ensureReaderExists(srv.label)
                     updateOscamReaderFields(srv.label, data)
                     saveLastUser(srv.label, data.user)
                     okLabels.add("${srv.label}(${data.user ?: "-"})")
+                    logTimed("ریدر ${srv.label} به‌روزرسانی شد.")
                 } catch (e: Exception) {
                     errLabels.add("${srv.label}: ${e.message}")
+                    logTimed("خطا در انتقال ${srv.label}: ${e.message}")
                 }
+            }
+
+            if (!anyCached) {
+                val msg = "هیچ کد ذخیره‌شده‌ای برای انتقال به ریسیور موجود نیست."
+                logTimed(msg)
+                return@withContext Result.failure(IllegalStateException(msg))
             }
 
             if (okLabels.isEmpty() && (partialFailures.isNotEmpty() || errLabels.isNotEmpty())) {
-                val detail = (partialFailures + errLabels).joinToString("\n")
+                val detail = (partialFailures + errLabels).joinToString("
+")
                 return@withContext Result.failure(IllegalStateException(detail))
             }
 
-            val map = getScrapedMap()
-            okLabels.forEach { entry ->
-                val lbl = entry.substringBefore("(")
-                servers.firstOrNull { it.label == lbl }?.let { map.remove(it.id) }
-            }
-            prefs.edit().putString("scraped_map_json", map.toString()).apply()
-
             val summary = buildString {
-                if (okLabels.isNotEmpty()) append("ثبت شد: ${okLabels.joinToString(" | ")}")
+                if (okLabels.isNotEmpty()) append("منتقل شد به ریسیور: ${okLabels.joinToString(" | ")}")
                 if (partialFailures.isNotEmpty() || errLabels.isNotEmpty()) {
-                    if (isNotEmpty()) append("\n")
-                    append("باقی‌مانده/خطا: ${(partialFailures + errLabels).size} مورد")
+                    if (isNotEmpty()) append("
+")
+                    append("خطا در انتقال: ${(partialFailures + errLabels).size} مورد")
                 }
             }
-            Result.success(summary.ifBlank { "عملیات انجام شد" })
+            logTimed("پایان انتقال به ریسیور.")
+            Result.success(summary.ifBlank { "انتقال انجام شد" })
         } catch (e: Exception) {
+            logTimed("خطای کلی انتقال: ${e.message}")
             Result.failure(e)
         }
     }
