@@ -746,8 +746,8 @@ class CccamAndOscamService(private val context: Context) {
         }
 
     private fun parseOscamData(text: String): OscamLineData? {
-        val cleanText = text.replace("\r", "\n")
-        val cLine = Regex("""(?i)\bC:\s+([A-Za-z0-9.-]+)\s+(\d{2,5})\s+([A-Za-z0-9._-]+)(?:\s+([A-Za-z0-9._-]+))?""").find(cleanText)
+        val cleanText = text.replace(\r, \n)
+        val cLine = Regex("""(?i)\\bC:\\s+([A-Za-z0-9.-]+)\\s+(\\d{2,5})\\s+([A-Za-z0-9._-]+)(?:\\s+([A-Za-z0-9._-]+))?""").find(cleanText)
         if (cLine != null) {
             val host = cLine.groupValues[1].trim()
             val port = cLine.groupValues[2].trim()
@@ -777,7 +777,7 @@ class CccamAndOscamService(private val context: Context) {
 
         var hostVal = extractField(listOf("host", "server", "hostname", "cccam\\s*server", "c-line\\s*host"))
         val portVal = extractField(listOf("port", "cccam\\s*port"))?.let {
-            Regex("""\b(\d{2,5})\b""").find(it)?.groupValues?.getOrNull(1)
+            Regex("""\\b(\\d{2,5})\\b""").find(it)?.groupValues?.getOrNull(1)
         }
         val userVal = extractField(listOf("user", "username", "login"))
         val passVal = extractField(listOf("password", "pass"))
@@ -790,17 +790,17 @@ class CccamAndOscamService(private val context: Context) {
         }
 
         val finalDevice = when {
-            hostVal != null && (hostVal.contains(",") || hostVal.contains(":")) -> hostVal.replace(":", ",").replace(Regex("\s*,\s*"), ",")
+            hostVal != null && (hostVal.contains(",") || hostVal.contains(":")) -> hostVal.replace(":", ",").replace(Regex("\\s*,\\s*"), ",")
             hostVal != null && portVal != null -> "$hostVal,$portVal"
             else -> null
         }
 
         if (finalDevice == null && userVal == null && passVal == null) return null
 
-        val group = Regex("""(?im)^\s*group\s*=\s*([0-9]+)\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
-        val ver = Regex("""(?im)^\s*cccversion\s*=\s*([0-9.]+)\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2.3.0"
-        val hops = Regex("""(?im)^\s*cccmaxhops\s*=\s*([0-9]+)\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2"
-        val keepAlive = Regex("""(?im)^\s*ccckeepalive\s*=\s*([01])\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
+        val group = Regex("""(?im)^\\s*group\\s*=\\s*([0-9]+)\\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
+        val ver = Regex("""(?im)^\\s*cccversion\\s*=\\s*([0-9.]+)\\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2.3.0"
+        val hops = Regex("""(?im)^\\s*cccmaxhops\\s*=\\s*([0-9]+)\\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "2"
+        val keepAlive = Regex("""(?im)^\\s*ccckeepalive\\s*=\\s*([01])\\s*$""").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
 
         return OscamLineData(
             device = finalDevice,
