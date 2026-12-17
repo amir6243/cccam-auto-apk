@@ -84,8 +84,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: CCcam-Auto-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          - name: Apply custom app icon
+          path: app/build/outputs/apk/debug/app-debug.apk - name: Apply custom app icon
     run: |
       if [ -f "ic_launcher.png" ]; then
         for d in app/src/main/res/mipmap-*; do
