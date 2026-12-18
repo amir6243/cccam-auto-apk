@@ -338,7 +338,7 @@ class CccamAndOscamService(private val context: Context) {
 
     suspend fun runFullUpdate(onLog: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
         val logTimed: (String) -> Unit = { m -> onLog(appendTimedLog(m)) }
-        logTimed("شروع عملیات دریافت کدها (قانون ۱۳ ساعت فعال؛ بدون ارسال خودکار به ریسیور)...")
+        logTimed("شروع عملیات دریافت کدها (بدون محدودیت زمانی")
         runScrapeOnly(logTimed)
     }
 
@@ -447,7 +447,8 @@ class CccamAndOscamService(private val context: Context) {
                     append("خطا در انتقال: ${(partialFailures + errLabels).size} مورد")
                 }
             }
-            logTimed("پایان انتقال به ریسیور.")
+            val pendingFile = java.io.File(context.filesDir, "pending_transfer.json"); if (failedSources.isNotEmpty()) pendingFile.writeText(failedSources.joinToString("\n")) else if (pendingFile.exists()) pendingFile.delete();
+logTimed("پایان انتقال به ریسیور.")
             Result.success(summary.ifBlank { "انتقال انجام شد" })
         } catch (e: Exception) {
             logTimed("خطای کلی انتقال: ${e.message}")
