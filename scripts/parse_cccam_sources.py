@@ -1,3 +1,4 @@
+SOURCES_EXTRA = ["CCcamGalaxy_free", "cccampremium"]
 import re
 from typing import Optional, Dict
 
