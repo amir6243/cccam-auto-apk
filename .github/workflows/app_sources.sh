@@ -255,7 +255,7 @@ class CccamAndOscamService(private val context: Context) {
         return map
     }
 
-    private fun isFreshUnder13h(serverId: String): Boolean {
+    private fun isFreshUnder0h(serverId: String): Boolean {
         val map = pruneExpiredCache24h(getScrapedMap())
         val obj = map.optJSONObject(serverId) ?: return false
         val ts = obj.optLong("fetchedAt", 0L)
@@ -364,9 +364,9 @@ class CccamAndOscamService(private val context: Context) {
             val failedList = mutableListOf<String>()
 
             for (srv in servers) {
-                if (isFreshUnder13h(srv.id)) {
+                if (isFreshUnder0h(srv.id)) {
                     skipped.add(srv.label)
-                    logTimed("${srv.label} دارای کد معتبر زیر ۱۳ ساعت است؛ رد شد.")
+                    logTimed("${srv.label} در حال بررسی مجدد بدون محدودیت زمانی...")
                     continue
                 }
                 logTimed("دریافت کد از ${srv.label}...")
@@ -382,12 +382,12 @@ class CccamAndOscamService(private val context: Context) {
                 }
             }
 
-            logTimed("مرحله دریافت متوقف شد. برای ارسال به ریسیور دکمه «انتقال به ریسیور» را بزنید.")
+            logTimed("مرحله دریافت متوقف شد. در حال بروزرسانی فوری ریدر با کدهای دریافت‌شده...")
             val summary = buildString {
                 if (fetchedNow.isNotEmpty()) append("دریافت جدید: ${fetchedNow.joinToString(" | ")}")
                 if (skipped.isNotEmpty()) {
                     if (isNotEmpty()) append("\n")
-                    append("دارای کد معتبر (<13h): ${skipped.joinToString(" | ")}")
+                    append("دارای کد معتبر (0h): ${skipped.joinToString(" | ")}")
                 }
                 if (failedList.isNotEmpty()) {
                     if (isNotEmpty()) append("\n")
