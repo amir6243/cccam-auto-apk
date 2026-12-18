@@ -695,7 +695,7 @@ class CccamAndOscamService(private val context: Context) {
                         val live = liveStatusMap[lbl]
                         val connText = when {
                             !live.isNullOrBlank() -> live
-                            enabled -> "ON"
+                            enabled -> "connected"
                             else -> "OFF"
                         }
                         items.add(
