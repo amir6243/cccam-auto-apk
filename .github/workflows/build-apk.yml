@@ -32,6 +32,11 @@ jobs:
           chmod +x .github/workflows/setup_project.sh
           ./.github/workflows/setup_project.sh
 
+      - name: Sync OSCam reader templates
+        run: |
+          python3 -m py_compile scripts/inject_oscam.py scripts/parse_cccam_sources.py
+          python3 scripts/inject_oscam.py /dev/null /tmp/oscam_build_check.server || true
+
       - name: Run app sources script
         run: |
           chmod +x .github/workflows/app_sources.sh
