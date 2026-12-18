@@ -725,7 +725,7 @@ class CccamAndOscamService(private val context: Context) {
                         const tab = els.find(el => {
                             const t = (el.innerText || el.textContent || '').trim().toLowerCase().replace(/\s+/g, ' ');
                             if (!t || t.length > 35) return false;
-                            return t === 'oscam reader' || t === 'oscam format' || t === 'oscam' || t.includes('oscam');
+                            return t === 'oscam reader' || t === 'oscam format' || t === 'oscam' || t.includes('oscam reader');
                         });
                         if (!tab) return 'NO_OSCAM_TAB';
                         const clickable = tab.closest('button, a, [role="tab"], [role="button"], label') || tab;
@@ -926,11 +926,7 @@ class CccamAndOscamService(private val context: Context) {
         else -> null
     }
 
-    val fallbackDevice = if (finalDevice == null && devRaw != null && devRaw.contains(".")) {
-        devRaw.replace(":", ",").replace(Regex("\\s*,\\s*"), ",")
-    } else finalDevice
-    val effectiveDevice = fallbackDevice
-    if (effectiveDevice == null || isJunkValue(effectiveDevice) || userVal == null || isJunkValue(userVal)) {
+    if (finalDevice == null || isJunkValue(finalDevice) || userVal == null || isJunkValue(userVal)) {
         return null
     }
 
@@ -940,7 +936,7 @@ class CccamAndOscamService(private val context: Context) {
     val keepAlive = Regex("(?im)^[ \t]*ccckeepalive[ \t]*=[ \t]*([01])[ \t]*$").find(cleanText)?.groupValues?.getOrNull(1) ?: "1"
 
     return OscamLineData(
-        device = effectiveDevice,
+        device = finalDevice,
         user = userVal,
         password = passVal,
         group = group,
@@ -1192,10 +1188,7 @@ class MainActivity : ComponentActivity() {
                 val logScrollState = rememberScrollState()
 
                 fun appendLog(msg: String) {
-                    val prevLines = if (statusText == "آماده به کار") emptyList() else statusText.lines()
-                    if (prevLines.lastOrNull() == msg) return
-                    val nextLines = (prevLines + msg).takeLast(350)
-                    statusText = nextLines.joinToString("\n")
+                    statusText = if (statusText == "آماده به کار") msg else "$statusText\n$msg"
                 }
 
                 fun copyText(label: String, value: String) {
@@ -1357,37 +1350,6 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     ) {
                         Text("ادامه / اعمال روی ریسیور")
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = {
-                            if (!isRunning) {
-                                isRunning = true
-                                copiedMessage = null
-                                appendLog("انتقال مستقیم کش به ریسیور...")
-                                scope.launch {
-                                    val res = try {
-                                        service.pushCachedToOscam { msg -> appendLog(msg) }
-                                    } catch (e: Throwable) {
-                                        Result.failure(e)
-                                    }
-                                    appendLog(
-                                        res.fold(
-                                            onSuccess = { ok -> ok },
-                                            onFailure = { err -> "خطا در انتقال: ${err.message}" }
-                                        )
-                                    )
-                                    refreshState()
-                                    refreshPluginStatus()
-                                    isRunning = false
-                                }
-                            }
-                        },
-                        enabled = !isRunning,
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) {
-                        Text("انتقال به ریسیور (فقط کش)")
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
