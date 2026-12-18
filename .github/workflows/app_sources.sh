@@ -1671,7 +1671,6 @@ class MainActivity : ComponentActivity() {
                                 .verticalScroll(logScrollState)
                                 .padding(12.dp)
                         )
-                        LaunchedEffect(statusText) { logScrollState.animateScrollTo(logScrollState.maxValue) }
                             Text(
                                 text = statusText,
                                 style = MaterialTheme.typography.bodySmall,
@@ -1682,6 +1681,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
+                    LaunchedEffect(statusText) { logScrollState.animateScrollTo(logScrollState.maxValue) }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
