@@ -383,6 +383,11 @@ class CccamAndOscamService(private val context: Context) {
             }
 
             logTimed("مرحله دریافت متوقف شد. در حال بروزرسانی فوری ریدر با کدهای دریافت‌شده...")
+            val pushRes = pushCachedToOscam(onLog, failedList)
+            pushRes.fold(
+                onSuccess = { logTimed("انتقال به OSCam: $it") },
+                onFailure = { logTimed("خطای انتقال به OSCam: ${it.message}") }
+            )
             val summary = buildString {
                 if (fetchedNow.isNotEmpty()) append("دریافت جدید: ${fetchedNow.joinToString(" | ")}")
                 if (skipped.isNotEmpty()) {
@@ -512,7 +517,7 @@ class CccamAndOscamService(private val context: Context) {
             val type = input.attr("type").lowercase()
             when {
                 name == "enable" -> {
-                    if (enable) formBuilder.add(name, "1")
+                    formBuilder.add(name, if (enable) "1" else "0")
                     added.add(name)
                 }
                 type == "checkbox" -> if (input.hasAttr("checked")) {
@@ -533,8 +538,8 @@ class CccamAndOscamService(private val context: Context) {
                 }
             }
         }
-        if (enable && "enable" !in added) {
-            formBuilder.add("enable", "1")
+        if ("enable" !in added) {
+            formBuilder.add("enable", if (enable) "1" else "0")
         }
         for (select in form.select("select[name]")) {
             val name = select.attr("name")
@@ -701,6 +706,9 @@ class CccamAndOscamService(private val context: Context) {
                 val webView = WebView(context)
                 webView.settings.javaScriptEnabled = true
                 webView.settings.domStorageEnabled = true
+                webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
                 webView.settings.setSupportMultipleWindows(true)
                 webView.settings.userAgentString =
                     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
