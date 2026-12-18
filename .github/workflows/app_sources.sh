@@ -1594,6 +1594,7 @@ class MainActivity : ComponentActivity() {
                                     Column {
                                         knownUsers.forEach { (lbl, usr) ->
                                             val isNewUser = lbl in newUserLabels
+                                            val lastFetch = fetchTimeByLabel[lbl]
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1601,11 +1602,20 @@ class MainActivity : ComponentActivity() {
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = if (isNewUser) "$lbl: $usr [جدید]" else "$lbl: $usr",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = if (isNewUser) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
-                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = if (isNewUser) "$lbl: $usr [جدید]" else "$lbl: $usr",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = if (isNewUser) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    if (!lastFetch.isNullOrBlank()) {
+                                                        Text(
+                                                            text = if (isNewUser) "دریافت: $lastFetch (جدید)" else "دریافت: $lastFetch",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = if (isNewUser) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
                                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                     OutlinedButton(
                                                         enabled = !isRunning,
@@ -1624,10 +1634,10 @@ class MainActivity : ComponentActivity() {
                                                                         appendLog("آپدیت $lbl: $out")
                                                                         refreshState()
                                                                         val updatedUsr = knownUsers[lbl]?.trim().orEmpty()
-                                                                        newUserLabels = if (updatedUsr.isNotBlank() && updatedUsr != prevUsr) {
-                                                                            newUserLabels + lbl
-                                                                        } else {
-                                                                            newUserLabels
+                                                                        val ts = service.nowTimeStr()
+                                                                        fetchTimeByLabel[lbl] = ts
+                                                                        if (updatedUsr.isNotBlank() && updatedUsr != prevUsr) {
+                                                                            newUserLabels = newUserLabels + lbl
                                                                         }
                                                                     },
                                                                     onFailure = { err -> appendLog("خطا در آپدیت $lbl: ${err.message}") }
