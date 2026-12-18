@@ -1217,8 +1217,7 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 val service = remember { CccamAndOscamService(applicationContext) }
                 val pageScrollState = rememberScrollState()
-                val logScrollState = rememberScrollState()
-
+                
                 fun appendLog(msg: String) { if (statusText.lines().size > 250) statusText = statusText.lines().takeLast(200).joinToString("\n")
                     statusText = if (statusText == "آماده به کار") msg else "$statusText\n$msg"
                 }
