@@ -1721,5 +1721,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+}
 EOF
 
