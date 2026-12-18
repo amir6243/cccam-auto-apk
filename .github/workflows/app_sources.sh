@@ -1670,7 +1670,7 @@ class MainActivity : ComponentActivity() {
                                 .heightIn(min = 90.dp, max = 180.dp)
                                 .verticalScroll(logScrollState)
                                 .padding(12.dp)
-                        )
+                        ) {
                             Text(
                                 text = statusText,
                                 style = MaterialTheme.typography.bodySmall,
@@ -1681,8 +1681,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
-                    LaunchedEffect(statusText) { logScrollState.animateScrollTo(logScrollState.maxValue) }
                     }
+                    LaunchedEffect(statusText) { logScrollState.animateScrollTo(logScrollState.maxValue) }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
