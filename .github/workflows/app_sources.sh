@@ -1202,6 +1202,7 @@ class MainActivity : ComponentActivity() {
                 val logScrollState = rememberScrollState()
                 var statusText by remember { mutableStateOf("آماده به کار") }
                 var readerItems by remember { mutableStateOf<List<ReaderStatusItem>>(emptyList()) }
+                var newUserLabels by remember { mutableStateOf<Set<String>>(emptySet()) }
                 var statusError by remember { mutableStateOf<String?>(null) }
                 var hasPending by remember { mutableStateOf(false) }
                 var cachedText by remember { mutableStateOf("صف خالی است") }
@@ -1300,13 +1301,16 @@ class MainActivity : ComponentActivity() {
                                 Text("در حال بررسی وضعیت ریدرها...", style = MaterialTheme.typography.bodySmall)
                             } else {
                                 readerItems.forEach { item ->
-                                    val isConnected = item.connectedText.contains("CONNECTED", true) ||
-                                        item.connectedText.contains("OK", true) ||
-                                        item.connectedText.contains("card", true)
-                                    val rowColor = if (isConnected) Color(0xFF1B5E20) else Color(0xFFB71C1C)
-                                    val badge = if (item.enabled) "روشن" else "خاموش"
+                                    val rawSt = item.connectedText.trim().lowercase()
+                                    val statusLabel = when {
+                                        rawSt.contains("connected") || rawSt == "ok" || rawSt.contains("card") -> "connected"
+                                        rawSt.contains("off") || !item.enabled -> "off"
+                                        rawSt.isBlank() -> "unknown"
+                                        else -> "unknown"
+                                    }
+                                    val rowColor = if (statusLabel == "connected") Color(0xFF1B5E20) else Color(0xFFB71C1C)
                                     Text(
-                                        text = "${item.label}: $badge | ${item.connectedText}" +
+                                        text = "${item.label}: $statusLabel" +
                                             if (item.user.isNotBlank()) " (${item.user})" else "",
                                         color = rowColor,
                                         style = MaterialTheme.typography.bodySmall,
@@ -1589,6 +1593,7 @@ class MainActivity : ComponentActivity() {
                                 SelectionContainer {
                                     Column {
                                         knownUsers.forEach { (lbl, usr) ->
+                                            val isNewUser = lbl in newUserLabels
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1596,9 +1601,47 @@ class MainActivity : ComponentActivity() {
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text("$lbl: $usr", style = MaterialTheme.typography.bodyMedium)
-                                                OutlinedButton(onClick = { copyText(lbl, usr) }) {
-                                                    Text("کپی")
+                                                Text(
+                                                    text = if (isNewUser) "$lbl: $usr [جدید]" else "$lbl: $usr",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = if (isNewUser) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    OutlinedButton(
+                                                        enabled = !isRunning,
+                                                        onClick = {
+                                                            isRunning = true
+                                                            copiedMessage = null
+                                                            scope.launch {
+                                                                val prevUsr = usr.trim()
+                                                                val res = try {
+                                                                    service.updateSingleReader(lbl) { m -> appendLog(m) }
+                                                                } catch (e: Throwable) {
+                                                                    Result.failure(e)
+                                                                }
+                                                                res.fold(
+                                                                    onSuccess = { out ->
+                                                                        appendLog("آپدیت $lbl: $out")
+                                                                        refreshState()
+                                                                        val updatedUsr = knownUsers[lbl]?.trim().orEmpty()
+                                                                        newUserLabels = if (updatedUsr.isNotBlank() && updatedUsr != prevUsr) {
+                                                                            newUserLabels + lbl
+                                                                        } else {
+                                                                            newUserLabels
+                                                                        }
+                                                                    },
+                                                                    onFailure = { err -> appendLog("خطا در آپدیت $lbl: ${err.message}") }
+                                                                )
+                                                                refreshPluginStatus(silent = true)
+                                                                isRunning = false
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Text("آپدیت")
+                                                    }
+                                                    OutlinedButton(onClick = { copyText(lbl, usr) }) {
+                                                        Text("کپی")
+                                                    }
                                                 }
                                             }
                                         }
@@ -1627,7 +1670,8 @@ class MainActivity : ComponentActivity() {
                                 .heightIn(min = 90.dp, max = 180.dp)
                                 .verticalScroll(logScrollState)
                                 .padding(12.dp)
-                        ) {
+                        )
+                        LaunchedEffect(statusText) { logScrollState.animateScrollTo(logScrollState.maxValue) } {
                             Text(
                                 text = statusText,
                                 style = MaterialTheme.typography.bodySmall,
