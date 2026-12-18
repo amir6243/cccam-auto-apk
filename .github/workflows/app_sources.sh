@@ -1259,7 +1259,7 @@ class MainActivity : ComponentActivity() {
                                     onClick = { if (!isRunning) refreshPluginStatus() },
                                     enabled = !isRunning
                                 ) {
-                                    Text("بروزرسانی وضعیت")
+                                    Text("وضعیت خودکار (5s)")
                                 }
                             }
                             Spacer(modifier = Modifier.height(8.dp))
@@ -1349,7 +1349,7 @@ class MainActivity : ComponentActivity() {
                         enabled = !isRunning,
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     ) {
-                        Text("ادامه / اعمال روی ریسیور")
+                        Text("ادامه")
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))

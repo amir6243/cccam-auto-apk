@@ -6,7 +6,8 @@ import android.os.Looper
 class ReaderControlHelper(
     private val fetchStatus: () -> Unit,
     private val setReaderEnabled: (Boolean) -> Unit,
-    private val resumeCheckpoint: () -> Unit
+    private val resumeCheckpoint: () -> Unit,
+    private val syncReadersToReceiver: () -> Unit = {}
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
@@ -40,5 +41,12 @@ class ReaderControlHelper(
 
     fun onPowerOnClick() = setReaderEnabled(true)
     fun onPowerOffClick() = setReaderEnabled(false)
-    fun onResumeClick() = resumeCheckpoint()
+    fun onResumeClick() {
+        resumeCheckpoint()
+        syncReadersToReceiver()
+    }
+
+    fun tagLineStatus(lineKey: String, seenKeys: MutableSet<String>): String {
+        return if (seenKeys.add(lineKey)) "جدید" else "قدیمی"
+    }
 }

@@ -1,0 +1,41 @@
+{
+  "receiver_url": "http://192.168.137.4:8888",
+  "status_poll_ms": 5000,
+  "sources": [
+    {
+      "label": "CCcamIPTV.tv_free",
+      "url": "https://cccamiptv.tv/cccamfree-24h/",
+      "click_selector": "Get my free C-line",
+      "prefer_tabs": ["Oscam reader", "CCcam format"],
+      "mode": "oscam_or_cline"
+    },
+    {
+      "label": "CCcamGalaxy_free",
+      "url": "https://cccamgalaxy.com/cccam-free/#generator",
+      "click_selector": "Generate Free Cline Now",
+      "prefer_tabs": ["OSCAM", "CCcam"],
+      "mode": "oscam_or_cline"
+    },
+    {
+      "label": "cccamnet",
+      "url": "https://cccam.net/freecccam",
+      "click_selector": "SHOW MY ACTIVE CCCAM LINE",
+      "prefer_tabs": [],
+      "mode": "cline_only"
+    },
+    {
+      "label": "cccamhub_free",
+      "url": "https://cccamhub.com/cccamfree/",
+      "click_selector": "Generate Free Cline Now",
+      "prefer_tabs": ["OSCAM FORMAT", "C-LINE FORMAT"],
+      "mode": "oscam_prefer"
+    },
+    {
+      "label": "cccampremium",
+      "url": "https://cccam-premium.pro/free-cccam/",
+      "click_selector": null,
+      "prefer_tabs": [],
+      "mode": "cline_only"
+    }
+  ]
+}
