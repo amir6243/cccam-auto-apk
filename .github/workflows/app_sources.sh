@@ -80,6 +80,7 @@ import android.os.Looper
 import android.os.Message
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.webkit.WebSettings
 import android.webkit.WebViewClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -383,7 +384,7 @@ class CccamAndOscamService(private val context: Context) {
             }
 
             logTimed("مرحله دریافت متوقف شد. در حال بروزرسانی فوری ریدر با کدهای دریافت‌شده...")
-            val pushRes = pushCachedToOscam(onLog, failedList)
+            val pushRes = pushCachedToOscam(logTimed, failedList)
             pushRes.fold(
                 onSuccess = { logTimed("انتقال به OSCam: $it") },
                 onFailure = { logTimed("خطای انتقال به OSCam: ${it.message}") }
