@@ -343,6 +343,28 @@ class CccamAndOscamService(private val context: Context) {
         runScrapeOnly(logTimed)
     }
 
+    suspend fun updateSingleReader(label: String, onLog: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
+        val logTimed: (String) -> Unit = { m -> onLog(appendTimedLog(m)) }
+        try {
+            val srv = getServers().firstOrNull { it.label.equals(label, true) }
+                ?: return@withContext Result.failure(IllegalArgumentException("ریدر $label یافت نشد"))
+            val prevUser = getAllKnownUsers()[srv.label]?.trim().orEmpty()
+            logTimed("آپدیت تکی ${srv.label}...")
+            val outcome = fetchFromSite(srv.url, logTimed)
+            val data = outcome.data ?: return@withContext Result.failure(IllegalStateException(outcome.debugInfo.ifBlank { "دریافت ناموفق" }))
+            saveScrapedData(srv.id, data)
+            ensureReaderExists(srv.label)
+            updateOscamReaderFields(srv.label, data)
+            val newUser = data.user?.trim().orEmpty()
+            saveLastUser(srv.label, newUser.ifBlank { null })
+            val changed = newUser.isNotBlank() && newUser != prevUser
+            val tag = if (changed) " [جدید]" else ""
+            Result.success("${srv.label}$tag: ${newUser.ifBlank { "-" }}")
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun continueUpdate(onLog: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
         val logTimed: (String) -> Unit = { m -> onLog(appendTimedLog(m)) }
         logTimed("ادامه دریافت کدها برای موارد باقیمانده یا منقضیشده...")
@@ -833,9 +855,9 @@ class CccamAndOscamService(private val context: Context) {
                         val parsed = parseOscamData(clean)
                         if (parsed != null && (parsed.user != null || parsed.device != null)) {
                             finishOnce(ScrapeOutcome(parsed, "OK"))
-                        } else if (attempt < 20) {
+                        } else if (attempt < 13) {
                             onLog("در انتظار دریافت اطلاعات... ($attempt/20)")
-                            handler.postDelayed({ pollText(attempt + 1) }, 1600)
+                            handler.postDelayed({ pollText(attempt + 1) }, 1500)
                         } else {
                             finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample"))
                         }
@@ -869,7 +891,7 @@ class CccamAndOscamService(private val context: Context) {
                     }
                 }
 
-                handler.postDelayed({ finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample")) }, 36_000)
+                handler.postDelayed({ finishOnce(ScrapeOutcome(null, "click=$clickStatus | sample=$lastSample")) }, 20_000)
                 webView.loadUrl(url)
             }
         }
@@ -1177,6 +1199,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 var isRunning by remember { mutableStateOf(false) }
+                val logScrollState = rememberScrollState()
                 var statusText by remember { mutableStateOf("آماده به کار") }
                 var readerItems by remember { mutableStateOf<List<ReaderStatusItem>>(emptyList()) }
                 var statusError by remember { mutableStateOf<String?>(null) }
@@ -1196,7 +1219,7 @@ class MainActivity : ComponentActivity() {
                 val pageScrollState = rememberScrollState()
                 val logScrollState = rememberScrollState()
 
-                fun appendLog(msg: String) {
+                fun appendLog(msg: String) { if (statusText.lines().size > 250) statusText = statusText.lines().takeLast(200).joinToString("\n")
                     statusText = if (statusText == "آماده به کار") msg else "$statusText\n$msg"
                 }
 
