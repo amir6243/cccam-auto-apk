@@ -447,8 +447,7 @@ class CccamAndOscamService(private val context: Context) {
                     append("خطا در انتقال: ${(partialFailures + errLabels).size} مورد")
                 }
             }
-            val pendingFile = java.io.File(context.filesDir, "pending_transfer.json"); if (failedSources.isNotEmpty()) pendingFile.writeText(failedSources.joinToString("\n")) else if (pendingFile.exists()) pendingFile.delete();
-logTimed("پایان انتقال به ریسیور.")
+            logTimed("پایان انتقال به ریسیور.")
             Result.success(summary.ifBlank { "انتقال انجام شد" })
         } catch (e: Exception) {
             logTimed("خطای کلی انتقال: ${e.message}")
