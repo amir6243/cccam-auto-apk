@@ -696,12 +696,7 @@ fun nowTimeStr(): String {
                         val enabled = doc.select("input[name=enable]").firstOrNull()?.hasAttr("checked") == true
                         val userVal = doc.select("input[name=user]").firstOrNull()?.attr("value").orEmpty()
                         if (userVal.isNotBlank()) saveLastUser(lbl, userVal)
-                        val webLabel = when (lbl) {
-                            "CCcamIPTV.tv_free" -> "cccamiptv"
-                            "CCcamGalaxy_free" -> "cccamgalaxy"
-                            else -> lbl
-                        }
-                        val live = liveStatusMap[webLabel] ?: liveStatusMap[lbl]
+                        val live = liveStatusMap[lbl]
                         val connText = when {
                             !live.isNullOrBlank() -> live
                             enabled -> "connected"
@@ -1316,17 +1311,17 @@ fun statusColorFor(rawStatus: String?): Color {
                                 Text("در حال بررسی وضعیت ریدرها...", style = MaterialTheme.typography.bodySmall)
                             } else {
                                 readerItems.forEach { item ->
-                                    val rawTrim = item.connectedText.trim()
-                                    val isConnected = rawTrim.uppercase().contains("CONNECTED") ||
-                                        rawTrim.equals("ok", ignoreCase = true)
+                                    val rawSt = item.connectedText.trim().lowercase()
                                     val statusLabel = when {
-                                        isConnected -> "connected"
-                                        rawTrim.isBlank() -> "unknown"
-                                        else -> rawTrim
+                                        rawSt.contains("connected") || rawSt == "ok" || rawSt.contains("card") -> "connected"
+                                        rawSt.contains("off") || !item.enabled -> "off"
+                                        rawSt.isBlank() -> "unknown"
+                                        else -> "unknown"
                                     }
-                                    val rowColor = if (isConnected) Color(0xFF1B5E20) else Color(0xFFB71C1C)
+                                    val rowColor = if (statusLabel == "connected") Color(0xFF1B5E20) else Color(0xFFB71C1C)
                                     Text(
-                                        text = "${item.label}: $statusLabel",
+                                        text = "${item.label}: $statusLabel" +
+                                            if (item.user.isNotBlank()) " (${item.user})" else "",
                                         color = rowColor,
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.padding(vertical = 2.dp)
