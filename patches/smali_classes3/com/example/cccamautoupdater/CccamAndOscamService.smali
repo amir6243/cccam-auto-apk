@@ -6377,7 +6377,7 @@
     const-string v0, "CCcamGalaxy_free"
     invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0
-    if-eqz v0, :cond_map_done
+    if-eqz v0, :goto_map_done
     const-string v1, "cccamgalaxy"
 
     :goto_map_done
