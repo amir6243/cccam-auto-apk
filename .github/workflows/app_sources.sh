@@ -266,7 +266,7 @@ fun nowTimeStr(): String {
         val ts = obj.optLong("fetchedAt", 0L)
         if (ts <= 0L) return false
         val age = System.currentTimeMillis() - ts
-        if (age > ttl13HoursMs) return false
+        return false
         return getScrapedData(serverId) != null
     }
 
@@ -452,6 +452,7 @@ fun nowTimeStr(): String {
                 try {
                     ensureReaderExists(srv.label)
                     updateOscamReaderFields(srv.label, data)
+                    setSingleReaderEnabled(srv.label, true)
                     saveLastUser(srv.label, data.user)
                     okLabels.add("${srv.label}(${data.user ?: "-"})")
                     logTimed("ریدر ${srv.label} بهروزرسانی شد.")
@@ -1308,10 +1309,10 @@ class MainActivity : ComponentActivity() {
                                 readerItems.forEach { item ->
                                     val rawSt = item.connectedText.trim().lowercase()
                                     val statusLabel = when {
-                                        rawSt.contains("connected") || rawSt == "ok" || rawSt.contains("card") -> "connected"
-                                        rawSt.contains("off") || !item.enabled -> "off"
+                                        rawSt.contains("connected") || rawSt == "ok" || rawSt.contains("card") || rawSt == "on" -> "connected"
+                                        rawSt.contains("off") || (!item.enabled && rawSt.isBlank()) -> "off"
                                         rawSt.isBlank() -> "unknown"
-                                        else -> "unknown"
+                                        else -> rawSt
                                     }
                                     val rowColor = if (statusLabel == "connected") Color(0xFF1B5E20) else Color(0xFFB71C1C)
                                     Text(
