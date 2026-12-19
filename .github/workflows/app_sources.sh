@@ -197,7 +197,7 @@ class CccamAndOscamService(private val context: Context) {
     private val ttl13HoursMs = 13L * 60L * 60L * 1000L
     private val cache24HoursMs = 24L * 60L * 60L * 1000L
 
-    private fun nowTimeStr(): String {
+    fun nowTimeStr(): String {
         val sdf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
         return sdf.format(java.util.Date())
     }
