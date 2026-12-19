@@ -201,6 +201,11 @@ class CccamAndOscamService(private val context: Context) {
     val map = java.util.concurrent.ConcurrentHashMap<String, String>()
 }
 
+fun statusColorFor(rawStatus: String?): Color {
+    val st = rawStatus?.trim()?.uppercase().orEmpty()
+    return if (st.contains("CONNECTED")) Color(0xFF1B5E20) else Color(0xFFB71C1C)
+}
+
 fun nowTimeStr(): String {
         val sdf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
         return sdf.format(java.util.Date())
@@ -405,7 +410,7 @@ fun nowTimeStr(): String {
                     logTimed("${srv.label} دریافت و در کش ذخیره شد.")
                 } else {
                     failedList.add("${srv.label}: ${outcome.debugInfo}")
-                    logTimed("ناموفق در ${srv.label} — میتوانید با نت دیگر یا دکمه ادامه تلاش کنید.")
+                    logTimed("ناموفق در ${srv.label} — میتوانید با نت دیگر یا دکمه استارت تلاش کنید.")
                 }
             }
 
@@ -1301,7 +1306,7 @@ class MainActivity : ComponentActivity() {
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             if (statusError != null) {
-                                Text(statusError!!, color = Color(0xFFB71C1C), style = MaterialTheme.typography.bodySmall)
+                                Text(statusError!!, color = statusColorFor(item.status), style = MaterialTheme.typography.bodySmall)
                             } else if (readerItems.isEmpty()) {
                                 Text("در حال بررسی وضعیت ریدرها...", style = MaterialTheme.typography.bodySmall)
                             } else {
@@ -1362,101 +1367,6 @@ class MainActivity : ComponentActivity() {
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = {
-                            if (!isRunning) {
-                                isRunning = true
-                                copiedMessage = null
-                                appendLog("در حال ادامه و ارسال به ریسیور...")
-                                scope.launch {
-                                    val res = try {
-                                        service.continueUpdate { msg -> appendLog(msg) }
-                                    } catch (e: Throwable) {
-                                        Result.failure(e)
-                                    }
-                                    appendLog(
-                                        res.fold(
-                                            onSuccess = { ok -> ok },
-                                            onFailure = { err -> "خطا: ${err.message}" }
-                                        )
-                                    )
-                                    refreshState()
-                                    refreshPluginStatus()
-                                    isRunning = false
-                                }
-                            }
-                        },
-                        enabled = !isRunning,
-                        modifier = Modifier.fillMaxWidth().height(50.dp)
-                    ) {
-                        Text("ادامه")
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                if (!isRunning) {
-                                    isRunning = true
-                                    copiedMessage = null
-                                    appendLog("روشن کردن ریدرها...")
-                                    scope.launch {
-                                        val res = try {
-                                            service.setReadersPower(true) { msg -> appendLog(msg) }
-                                        } catch (e: Throwable) {
-                                            Result.failure(e)
-                                        }
-                                        appendLog(
-                                            res.fold(
-                                                onSuccess = { ok -> ok },
-                                                onFailure = { err -> "خطا: ${err.message}" }
-                                            )
-                                        )
-                                        refreshPluginStatus()
-                                        isRunning = false
-                                    }
-                                }
-                            },
-                            enabled = !isRunning,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B5E20)),
-                            modifier = Modifier.weight(1f).height(48.dp)
-                        ) {
-                            Text("روشن", color = Color.White)
-                        }
-
-                        Button(
-                            onClick = {
-                                if (!isRunning) {
-                                    isRunning = true
-                                    copiedMessage = null
-                                    appendLog("خاموش کردن ریدرها...")
-                                    scope.launch {
-                                        val res = try {
-                                            service.setReadersPower(false) { msg -> appendLog(msg) }
-                                        } catch (e: Throwable) {
-                                            Result.failure(e)
-                                        }
-                                        appendLog(
-                                            res.fold(
-                                                onSuccess = { ok -> ok },
-                                                onFailure = { err -> "خطا: ${err.message}" }
-                                            )
-                                        )
-                                        refreshPluginStatus()
-                                        isRunning = false
-                                    }
-                                }
-                            },
-                            enabled = !isRunning,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C)),
-                            modifier = Modifier.weight(1f).height(48.dp)
-                        ) {
-                            Text("خاموش", color = Color.White)
-                        }
-                    }
 
                     Spacer(modifier = Modifier.height(14.dp))
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -1665,7 +1575,7 @@ class MainActivity : ComponentActivity() {
                             }
                             copiedMessage?.let { msg ->
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(msg, color = Color(0xFF1B5E20), style = MaterialTheme.typography.bodySmall)
+                                Text(msg, color = statusColorFor(item.status), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
