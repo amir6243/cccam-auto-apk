@@ -107,3 +107,19 @@ cat << 'EOF' > app/src/main/AndroidManifest.xml
     </application>
 </manifest>
 EOF
+
+
+mkdir -p gradle/wrapper
+cat << 'WRAPEOF' > gradle/wrapper/gradle-wrapper.properties
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.9-bin.zip
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+WRAPEOF
+if ! command -v gradle >/dev/null 2>&1; then
+  echo "gradle not found; skipping wrapper jar generation"
+else
+  gradle wrapper --gradle-version 8.9 --distribution-type bin || true
+fi
+chmod +x ./gradlew 2>/dev/null || true
