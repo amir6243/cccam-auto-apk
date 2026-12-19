@@ -1306,7 +1306,7 @@ class MainActivity : ComponentActivity() {
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             if (statusError != null) {
-                                Text(statusError!!, color = statusColorFor(item.status), style = MaterialTheme.typography.bodySmall)
+                                Text(statusError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             } else if (readerItems.isEmpty()) {
                                 Text("در حال بررسی وضعیت ریدرها...", style = MaterialTheme.typography.bodySmall)
                             } else {
@@ -1575,7 +1575,7 @@ class MainActivity : ComponentActivity() {
                             }
                             copiedMessage?.let { msg ->
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(msg, color = statusColorFor(item.status), style = MaterialTheme.typography.bodySmall)
+                                Text(msg, color = Color(0xFF1B5E20), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
