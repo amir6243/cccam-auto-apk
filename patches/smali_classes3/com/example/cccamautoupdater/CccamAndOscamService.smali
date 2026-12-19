@@ -6366,6 +6366,22 @@
     .line 446
     move-object/from16 v1, p1
 
+    const-string v0, "CCcamIPTV.tv_free"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :cond_map_galaxy
+    const-string v1, "cccamiptv"
+    goto :goto_map_done
+
+    :cond_map_galaxy
+    const-string v0, "CCcamGalaxy_free"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :goto_map_done
+    const-string v1, "cccamgalaxy"
+
+    :goto_map_done
+
     if-eqz p2, :cond_0
 
     const-string v0, "Enable"
