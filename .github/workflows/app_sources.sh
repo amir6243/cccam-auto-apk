@@ -201,11 +201,6 @@ class CccamAndOscamService(private val context: Context) {
     val map = java.util.concurrent.ConcurrentHashMap<String, String>()
 }
 
-fun statusColorFor(rawStatus: String?): Color {
-    val st = rawStatus?.trim()?.uppercase().orEmpty()
-    return if (st.contains("CONNECTED")) Color(0xFF1B5E20) else Color(0xFFB71C1C)
-}
-
 fun nowTimeStr(): String {
         val sdf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
         return sdf.format(java.util.Date())
@@ -1205,6 +1200,11 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+fun statusColorFor(rawStatus: String?): Color {
+    val st = rawStatus?.trim()?.uppercase().orEmpty()
+    return if (st.contains("CONNECTED")) Color(0xFF1B5E20) else Color(0xFFB71C1C)
+}
+
         setContent {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 var isRunning by remember { mutableStateOf(false) }
