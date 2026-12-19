@@ -197,7 +197,11 @@ class CccamAndOscamService(private val context: Context) {
     private val ttl13HoursMs = 13L * 60L * 60L * 1000L
     private val cache24HoursMs = 24L * 60L * 60L * 1000L
 
-    fun nowTimeStr(): String {
+    object FetchTimeStore {
+    val map = java.util.concurrent.ConcurrentHashMap<String, String>()
+}
+
+fun nowTimeStr(): String {
         val sdf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
         return sdf.format(java.util.Date())
     }
@@ -1202,6 +1206,7 @@ class MainActivity : ComponentActivity() {
                 val logScrollState = rememberScrollState()
                 var statusText by remember { mutableStateOf("آماده به کار") }
                 var readerItems by remember { mutableStateOf<List<ReaderStatusItem>>(emptyList()) }
+                val fetchTimeByLabel = remember { mutableStateMapOf<String, String>() }
                 var newUserLabels by remember { mutableStateOf<Set<String>>(emptySet()) }
                 var statusError by remember { mutableStateOf<String?>(null) }
                 var hasPending by remember { mutableStateOf(false) }
@@ -1733,4 +1738,3 @@ class MainActivity : ComponentActivity() {
 
 }
 EOF
-
