@@ -98,12 +98,12 @@ import kotlin.coroutines.resume
 object AppConfig {
     const val OSCAM_BASE_URL = "http://192.168.137.4:8888"
     const val IPTV_URL = "https://cccamiptv.tv/cccamfree-24h/"
-    const val IPTV_LABEL = "CCcamIPTV.tv_free"
+    const val IPTV_LABEL = "cccamiptv"
     const val GALAXY_URL = "https://cccamgalaxy.com/cccam-free/#generator"
-    const val GALAXY_LABEL = "CCcamGalaxy_free"
+    const val GALAXY_LABEL = "cccamgalaxy"
     const val NET_URL = "https://cccam.net/freecccam"
     const val NET_LABEL = "cccamnet"
-    const val HUB_URL = "https://cccamhub.com/cccamfree/"
+    const val HUB_URL = "https://cccamhub.com/cccamfree/#generator"
     const val HUB_LABEL = "cccamhub_free"
     const val PREMIUM_URL = "https://cccam-premium.pro/free-cccam/"
     const val PREMIUM_LABEL = "cccampremium"
@@ -178,10 +178,10 @@ class CccamAndOscamService(private val context: Context) {
             if (parsed.size >= 5) return parsed
         }
         return listOf(
-            ServerSource("iptv", AppConfig.IPTV_LABEL, AppConfig.IPTV_URL),
             ServerSource("galaxy", AppConfig.GALAXY_LABEL, AppConfig.GALAXY_URL),
-            ServerSource("net", AppConfig.NET_LABEL, AppConfig.NET_URL),
             ServerSource("hub", AppConfig.HUB_LABEL, AppConfig.HUB_URL),
+            ServerSource("iptv", AppConfig.IPTV_LABEL, AppConfig.IPTV_URL),
+            ServerSource("net", AppConfig.NET_LABEL, AppConfig.NET_URL),
             ServerSource("premium", AppConfig.PREMIUM_LABEL, AppConfig.PREMIUM_URL)
         )
     }
