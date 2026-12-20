@@ -916,7 +916,7 @@ fun nowTimeStr(): String {
         return false
     }
 
-    val cLineRe = Regex("(?im)(?:^|\\s)C:\\s+([A-Za-z0-9.-]+\\.[A-Za-z0-9.-]+)\\s+(\\d{2,5})\\s+([A-Za-z0-9._-]+)(?:\\s+([A-Za-z0-9._-]+))?")
+    val cLineRe = Regex("(?i)\bC:\\s+(\\S+)\\s+(\\d+)\\s+([A-Za-z0-9._-]+)(?:\\s+([A-Za-z0-9._-]+))?")
     val cMatch = cLineRe.find(cleanText)
     if (cMatch != null) {
         val host = cMatch.groupValues[1].trim()
