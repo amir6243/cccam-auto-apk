@@ -700,7 +700,7 @@ fun nowTimeStr(): String {
                         val live = liveStatusMap[lbl]
                         val connText = when {
                             !live.isNullOrBlank() -> live
-                            enabled -> "connected"
+                            enabled -> live.orEmpty().ifBlank { "enabled" }
                             else -> "OFF"
                         }
                         items.add(
@@ -1309,7 +1309,7 @@ class MainActivity : ComponentActivity() {
                                 readerItems.forEach { item ->
                                     val rawSt = item.connectedText.trim().lowercase()
                                     val statusLabel = when {
-                                        rawSt.contains("connected") || rawSt == "ok" || rawSt.contains("card") || rawSt == "on" -> "connected"
+                                        rawSt == "connected" -> "connected"
                                         rawSt.contains("off") || (!item.enabled && rawSt.isBlank()) -> "off"
                                         rawSt.isBlank() -> "unknown"
                                         else -> rawSt
