@@ -266,8 +266,7 @@ fun nowTimeStr(): String {
         val ts = obj.optLong("fetchedAt", 0L)
         if (ts <= 0L) return false
         val age = System.currentTimeMillis() - ts
-        return false
-        return getScrapedData(serverId) != null
+        return age < cache24HoursMs && getScrapedData(serverId) != null
     }
 
     private fun getScrapedMap(): JSONObject {
@@ -860,7 +859,7 @@ fun nowTimeStr(): String {
                         val parsed = parseOscamData(clean)
                         if (parsed != null && (parsed.user != null || parsed.device != null)) {
                             finishOnce(ScrapeOutcome(parsed, "OK"))
-                        } else if (attempt < 13) {
+                        } else if (attempt < 20) {
                             onLog("در انتظار دریافت اطلاعات... ($attempt/20)")
                             handler.postDelayed({ pollText(attempt + 1) }, 1500)
                         } else {
@@ -923,7 +922,7 @@ fun nowTimeStr(): String {
         val host = cMatch.groupValues[1].trim()
         val port = cMatch.groupValues[2].trim()
         val cUser = cMatch.groupValues[3].trim()
-        val cPass = cMatch.groupValues.getOrNull(4)?.trim()?.takeIf { it.isNotBlank() && !isJunkValue(it) }
+        val cPass = cMatch.groupValues.getOrNull(4)?.trim()?.takeIf { it.isNotBlank() && !it.contains("$") && !it.lowercase().contains("http") }
         if (!isJunkValue(host) && !isJunkValue(cUser) && cUser.length >= 2) {
             return OscamLineData(
                 device = "$host,$port",
