@@ -22,10 +22,12 @@ jobs:
           java-version: "17"
 
       - name: Download and verify reference APK
+        env:
+          APK_URL: ${{ inputs.apk_url }}
         run: |
           set -euo pipefail
           mkdir -p work
-          curl -fsSL "${{ inputs.apk_url }}" -o work/app-debug.apk
+          curl -fsSL "$APK_URL" -o work/app-debug.apk
           ls -lh work/app-debug.apk
           sha256sum work/app-debug.apk
           echo "e65eb4e013b38d14797fd105a09ba9e8992a8408a0ea3e12e2a5f38b09e7416a  work/app-debug.apk" | sha256sum -c -
@@ -34,20 +36,20 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -y
-          sudo apt-get install -y apktool zipalign apksigner 2>/dev/null || sudo apt-get install -y apktool
+          sudo apt-get install -y apktool zip unzip python3
           apktool d -f work/app-debug.apk -o work/decoded
           sed -i 's/com\.example\.cccamautoupdater/com.example.cccamautoupdater.ref5/g' work/decoded/AndroidManifest.xml
           if [ -f work/decoded/res/values/strings.xml ]; then
             python3 - << 'PY'
-import xml.etree.ElementTree as ET
-p = "work/decoded/res/values/strings.xml"
-tree = ET.parse(p)
-root = tree.getroot()
-for elem in root.findall("string"):
-    if elem.get("name") == "app_name" and elem.text:
-        elem.text = f"{elem.text} Ref5"
-tree.write(p, encoding="utf-8", xml_declaration=True)
-PY
+          import xml.etree.ElementTree as ET
+          p = "work/decoded/res/values/strings.xml"
+          tree = ET.parse(p)
+          root = tree.getroot()
+          for elem in root.findall("string"):
+              if elem.get("name") == "app_name" and elem.text:
+                  elem.text = f"{elem.text} Ref5"
+          tree.write(p, encoding="utf-8", xml_declaration=True)
+          PY
           fi
           apktool b work/decoded -o work/unsigned.apk
           SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
