@@ -4,64 +4,67 @@ on:
   workflow_dispatch:
     inputs:
       apk_url:
-        description: "Direct URL to reference app-debug.apk"
+        description: Direct download URL of ref5 app-debug.apk
         required: true
+        default: https://github.com/amir6243/cccam-auto-apk/releases/download/ref5-base/app-debug.apk
 
 jobs:
   clone-ref5:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
-      - name: Install apktool
-        run: |
-          mkdir -p tools
-          curl -sSL -o tools/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
-          printf '#!/usr/bin/env bash\njava -jar "$(dirname "$0")/apktool.jar" "$@"\n' > tools/apktool
-          chmod +x tools/apktool
-      - name: Download & verify reference APK
-        run: |
-          curl -sSL -o ref-debug.apk "${{ inputs.apk_url }}"
-          echo "e65eb4e013b38d14797fd105a09ba9e8992a8408a0ea3e12e2a5f38b09e7416a  ref-debug.apk" | sha256sum -c -
-      - name: Decode & patch package name
-        run: |
-          ./tools/apktool d -f -s -o dec ref-debug.apk
-          python3 - << 'PY'
-          import re
-          NEW_PKG = "com.example.cccamautoupdater.ref5"
-          yml_p = "dec/apktool.yml"
-          yml = open(yml_p, encoding="utf-8").read()
-          m = re.search(r"renameManifestPackage:\s*(\S+)", yml)
-          old_pkg = m.group(1) if m else "com.example.cccamautoupdater"
-          yml = re.sub(r"renameManifestPackage:\s*\S+", f"renameManifestPackage: {NEW_PKG}", yml) if m else yml + f"\nrenameManifestPackage: {NEW_PKG}\n"
-          open(yml_p, "w", encoding="utf-8").write(yml)
 
-          man_p = "dec/AndroidManifest.xml"
-          man = open(man_p, encoding="utf-8").read()
-          man = man.replace(f'android:authorities="{old_pkg}.', f'android:authorities="{NEW_PKG}.')
-          open(man_p, "w", encoding="utf-8").write(man)
-
-          str_p = "dec/res/values/strings.xml"
-          s = open(str_p, encoding="utf-8").read()
-          s = re.sub(r'(<string name="app_name">)[^<]*(</string>)', r'\1CCcam Ref5\2', s)
-          open(str_p, "w", encoding="utf-8").write(s)
-          PY
-      - name: Build, align & sign
+      - name: Download and verify reference APK
         run: |
-          ./tools/apktool b -f -o unsigned.apk dec
-          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
-          "$BUILD_TOOLS/zipalign" -p -f 4 unsigned.apk aligned.apk
-          keytool -genkeypair -v -keystore clone.keystore -alias ref5 -keyalg RSA -keysize 2048 \
-            -validity 10000 -storepass android123 -keypass android123 \
-            -dname "CN=Ref5Clone,OU=CI,O=Dev,L=Tehran,ST=Tehran,C=IR"
-          "$BUILD_TOOLS/apksigner" sign --ks clone.keystore --ks-key-alias ref5 \
-            --ks-pass pass:android123 --key-pass pass:android123 --out CCcam-Ref5-clone.apk aligned.apk
-          "$BUILD_TOOLS/apksigner" verify CCcam-Ref5-clone.apk
-      - uses: actions/upload-artifact@v4
+          set -euo pipefail
+          mkdir -p work
+          curl -fsSL "${{ inputs.apk_url }}" -o work/app-debug.apk
+          echo "e65eb4e013b38d14797fd105a09ba9e8992a8408a0ea3e12e2a5f38b09e7416a  work/app-debug.apk" | sha256sum -c -
+
+      - name: Install tools and clone package
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y
+          sudo apt-get install -y apktool zipandroid-sdk-build-tools zipalign apksigner 2>/dev/null || sudo apt-get install -y apktool zip
+          apktool d -f work/app-debug.apk -o work/decoded
+          sed -i 's/com\.example\.cccamautoupdater/com.example.cccamautoupdater.ref5/g' work/decoded/AndroidManifest.xml
+          if [ -f work/decoded/res/values/strings.xml ]; then
+            python3 - << 'PY'
+import xml.etree.ElementTree as ET
+p = "work/decoded/res/values/strings.xml"
+tree = ET.parse(p)
+root = tree.getroot()
+for elem in root.findall("string"):
+    if elem.get("name") == "app_name" and elem.text:
+        elem.text = f"{elem.text} Ref5"
+tree.write(p, encoding="utf-8", xml_declaration=True)
+PY
+          fi
+          apktool b work/decoded -o work/unsigned.apk
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BT_DIR="$(find "$SDK_ROOT/build-tools" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)"
+          ZIPALIGN="$(command -v zipalign || echo "$BT_DIR/zipalign")"
+          APKSIGNER="$(command -v apksigner || echo "$BT_DIR/apksigner")"
+          "$ZIPALIGN" -p -f 4 work/unsigned.apk work/aligned.apk
+          keytool -genkeypair -v -keystore work/debug.keystore \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US"
+          "$APKSIGNER" sign --ks work/debug.keystore \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android \
+            --out work/CCcam-Ref5-clone.apk work/aligned.apk
+          "$APKSIGNER" verify --print-certs work/CCcam-Ref5-clone.apk
+
+      - name: Upload cloned APK artifact
+        uses: actions/upload-artifact@v4
         with:
           name: CCcam-Ref5-clone
-          path: CCcam-Ref5-clone.apk
+          path: work/CCcam-Ref5-clone.apk
