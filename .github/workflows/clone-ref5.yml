@@ -26,13 +26,15 @@ jobs:
           set -euo pipefail
           mkdir -p work
           curl -fsSL "${{ inputs.apk_url }}" -o work/app-debug.apk
+          ls -lh work/app-debug.apk
+          sha256sum work/app-debug.apk
           echo "e65eb4e013b38d14797fd105a09ba9e8992a8408a0ea3e12e2a5f38b09e7416a  work/app-debug.apk" | sha256sum -c -
 
-      - name: Install tools and clone package
+      - name: Clone APK with apktool
         run: |
           set -euo pipefail
           sudo apt-get update -y
-          sudo apt-get install -y apktool zipandroid-sdk-build-tools zipalign apksigner 2>/dev/null || sudo apt-get install -y apktool zip
+          sudo apt-get install -y apktool zipalign apksigner 2>/dev/null || sudo apt-get install -y apktool
           apktool d -f work/app-debug.apk -o work/decoded
           sed -i 's/com\.example\.cccamautoupdater/com.example.cccamautoupdater.ref5/g' work/decoded/AndroidManifest.xml
           if [ -f work/decoded/res/values/strings.xml ]; then
@@ -62,6 +64,7 @@ PY
             --ks-pass pass:android --key-pass pass:android \
             --out work/CCcam-Ref5-clone.apk work/aligned.apk
           "$APKSIGNER" verify --print-certs work/CCcam-Ref5-clone.apk
+          ls -lh work/CCcam-Ref5-clone.apk
 
       - name: Upload cloned APK artifact
         uses: actions/upload-artifact@v4
